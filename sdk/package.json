@@ -1,0 +1,34 @@
+{
+    "name": "@trustprism/sdk",
+    "version": "1.0.0",
+    "description": "SDK for integrating games with TrustPrism — session tracking, event telemetry, and AI proxy",
+    "type": "module",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "scripts": {
+        "build": "tsc",
+        "prepare": "npm run build"
+    },
+    "files": [
+        "dist/",
+        "README.md"
+    ],
+    "keywords": [
+        "trustprism",
+        "telemetry",
+        "ai",
+        "research",
+        "game-analytics",
+        "sdk"
+    ],
+    "license": "MIT",
+    "devDependencies": {
+        "typescript": "^5.0.0"
+    }
+}
