@@ -1,3 +1,7 @@
+// ============================================================
+// TrustPrism SDK — Main Client
+// ============================================================
+
 import {
     TrustPrismConfig,
     StartSessionOptions,
@@ -6,18 +10,105 @@ import {
     EndSessionResponse,
     AIGenerateOptions,
     AIGenerateResponse,
-    TrackEventResponse
+    TrackEventResponse,
+    DecisionEvent,
+    AIRequestEvent,
+    AIResponseEvent,
+    PostAIActionEvent,
+    GameplayEvent,
+    NPCInteractionEvent,
+    ClueEvent,
+    AccusationEvent,
+    RoomEvent,
+    MinigameEvent,
+    ScoreEvent,
+    DerivedMetrics,
+    BufferedEvent,
+    FlushResponse,
+    SessionSummary,
 } from './types';
+import { EventBuffer } from './buffer';
+import { MetricsEngine } from './metrics';
 
 export class TrustPrismSDK {
     private apiKey: string;
     private baseUrl: string;
     private currentSessionId: string | null;
+    private currentParticipantId: string | null;
     private debug: boolean;
+    private sessionStartedAt: string | null;
+    private sessionStartMs: number = 0;
 
-    /** AI submodule */
+    // Buffer & metrics
+    private eventBuffer: EventBuffer;
+    private metricsEngine: MetricsEngine;
+
+    // === Public Sub-modules ===
+
+    /** AI proxy and tracking */
     public ai: {
         generate: (options: AIGenerateOptions) => Promise<AIGenerateResponse>;
+        trackRequest: (event: AIRequestEvent) => BufferedEvent;
+        trackResponse: (event: AIResponseEvent) => BufferedEvent;
+        trackPostAction: (event: PostAIActionEvent) => BufferedEvent;
+    };
+
+    /** Decision tracking */
+    public decisions: {
+        record: (event: DecisionEvent) => BufferedEvent;
+    };
+
+    /** Gameplay activity log */
+    public gameplay: {
+        log: (event: GameplayEvent) => BufferedEvent;
+    };
+
+    /** NPC interaction tracking */
+    public npc: {
+        interaction: (event: NPCInteractionEvent) => BufferedEvent;
+    };
+
+    /** Clue discovery tracking */
+    public clues: {
+        discovered: (event: ClueEvent) => BufferedEvent;
+    };
+
+    /** Accusation tracking */
+    public accusations: {
+        made: (event: AccusationEvent) => BufferedEvent;
+    };
+
+    /** Room navigation tracking */
+    public rooms: {
+        entered: (event: RoomEvent) => BufferedEvent;
+    };
+
+    /** Minigame tracking */
+    public minigames: {
+        completed: (event: MinigameEvent) => BufferedEvent;
+    };
+
+    /** Score change tracking */
+    public scores: {
+        changed: (event: ScoreEvent) => BufferedEvent;
+    };
+
+    /** Custom event tracking */
+    public custom: {
+        track: (eventName: string, data?: Record<string, any>) => BufferedEvent;
+    };
+
+    /** Derived metrics */
+    public metrics: {
+        getSnapshot: () => DerivedMetrics;
+        getTrustScore: () => number;
+        setTrustCalibration: (score: number) => void;
+    };
+
+    /** Data export */
+    public dataExport: {
+        getActivityLog: () => ReadonlyArray<BufferedEvent>;
+        getSessionSummary: () => SessionSummary;
     };
 
     /**
@@ -29,53 +120,180 @@ export class TrustPrismSDK {
         this.apiKey = config.apiKey;
         this.baseUrl = (config.baseUrl || "http://localhost:5000").replace(/\/$/, "");
         this.currentSessionId = null;
+        this.currentParticipantId = null;
+        this.sessionStartedAt = null;
         this.debug = config.debug || false;
 
+        // Initialize metrics engine
+        this.metricsEngine = new MetricsEngine({
+            trustScoreIntervalMs: config.trustScoreIntervalMs ?? 60000,
+            trackTrustScore: config.trackTrustScore ?? true,
+            log: this.debug ? (msg, data) => this.log(msg, data) : undefined,
+        });
+
+        // Initialize event buffer
+        this.eventBuffer = new EventBuffer({
+            maxSize: config.maxBufferSize ?? 10000,
+            flushThreshold: config.flushThreshold ?? 100,
+            flushIntervalMs: config.flushIntervalMs ?? 30000,
+            flushFn: (events) => this.flushEvents(events),
+            log: this.debug ? (msg, data) => this.log(msg, data) : undefined,
+        });
+
+        // Wire up sub-modules
         this.ai = {
-            generate: this.aiGenerate.bind(this)
+            generate: this.aiGenerate.bind(this),
+            trackRequest: (event) => this.pushEvent('ai_request', event),
+            trackResponse: (event) => this.pushEvent('ai_response', event),
+            trackPostAction: (event) => this.pushEvent('post_ai_action', event),
+        };
+
+        this.decisions = {
+            record: (event) => this.pushEvent('decision', event),
+        };
+
+        this.gameplay = {
+            log: (event) => this.pushEvent('gameplay', event),
+        };
+
+        this.npc = {
+            interaction: (event) => this.pushEvent('npc_interaction', event),
+        };
+
+        this.clues = {
+            discovered: (event) => this.pushEvent('clue', event),
+        };
+
+        this.accusations = {
+            made: (event) => this.pushEvent('accusation', event),
+        };
+
+        this.rooms = {
+            entered: (event) => this.pushEvent('room', event),
+        };
+
+        this.minigames = {
+            completed: (event) => this.pushEvent('minigame', event),
+        };
+
+        this.scores = {
+            changed: (event) => this.pushEvent('score', event),
+        };
+
+        this.custom = {
+            track: (eventName, data = {}) => this.pushEvent('custom', { eventName, data }),
+        };
+
+        this.metrics = {
+            getSnapshot: () => this.metricsEngine.getSnapshot(),
+            getTrustScore: () => this.metricsEngine.getTrustScore(),
+            setTrustCalibration: (score) => this.metricsEngine.setTrustCalibration(score),
+        };
+
+        this.dataExport = {
+            getActivityLog: () => this.eventBuffer.peek(),
+            getSessionSummary: () => this.buildSessionSummary(),
         };
 
         this.log("Initialized", { baseUrl: this.baseUrl });
     }
 
+    // ================================================================
     //  SESSION MANAGEMENT
+    // ================================================================
 
     /**
      * Start a new game session for a participant.
-     * Must be called before trackEvent() or ai.generate().
+     * Must be called before any tracking methods.
      */
     public async startSession(options: StartSessionOptions): Promise<StartSessionResponse> {
         if (!options.participantId) throw new Error("[TrustPrism] participantId is required");
 
-        const data = await this.request<StartSessionResponse>("POST", "/api/telemetry/session/start", {
-            participantId: options.participantId
-        });
+        const body: Record<string, any> = {
+            participantId: options.participantId,
+        };
+        if (options.gameId) body.gameId = options.gameId;
+        if (options.seed != null) body.seed = options.seed;
+        if (options.gameVersion) body.gameVersion = options.gameVersion;
+        if (options.metadata) body.metadata = options.metadata;
+
+        const data = await this.request<StartSessionResponse>("POST", "/api/telemetry/session/start", body);
 
         this.currentSessionId = data.sessionId;
+        this.currentParticipantId = options.participantId;
+        this.sessionStartedAt = data.startedAt;
+        this.sessionStartMs = Date.now();
+
+        // Start buffer and metrics
+        this.metricsEngine.reset();
+        this.metricsEngine.startSession(this.sessionStartMs);
+        this.eventBuffer.start();
+
+        // Log session_start as the first gameplay event
+        this.pushEvent('gameplay', {
+            action: 'session_start',
+            details: {
+                participantId: options.participantId,
+                gameId: options.gameId,
+                seed: options.seed,
+                gameVersion: options.gameVersion,
+            },
+        } as GameplayEvent);
+
         this.log("Session started", data);
         return data;
     }
 
     /**
      * End the current game session.
+     * Flushes all buffered events and ships derived metrics.
      */
     public async endSession(options: EndSessionOptions = {}): Promise<EndSessionResponse> {
         this.requireSession();
 
+        // Log session_end gameplay event
+        this.pushEvent('gameplay', {
+            action: 'session_end',
+            details: {
+                score: options.score,
+                completionStatus: options.completionStatus || 'completed',
+            },
+        } as GameplayEvent);
+
+        // Stop metrics engine (takes final snapshot)
+        this.metricsEngine.stopSession();
+
+        // Get final metrics
+        const derivedMetrics = options.finalMetrics
+            ? { ...this.metricsEngine.getSnapshot(), ...options.finalMetrics }
+            : this.metricsEngine.getSnapshot();
+
+        // Flush all remaining events
+        await this.eventBuffer.flush();
+        this.eventBuffer.stop();
+
+        // Send session end with metrics
         const data = await this.request<EndSessionResponse>("POST", "/api/telemetry/session/end", {
             sessionId: this.currentSessionId,
-            score: options.score
+            score: options.score,
+            completionStatus: options.completionStatus || 'completed',
+            derivedMetrics,
         });
 
         this.log("Session ended", data);
         this.currentSessionId = null;
+        this.currentParticipantId = null;
+        this.sessionStartedAt = null;
         return data;
     }
 
-    //  EVENT TRACKING
+    // ================================================================
+    //  LEGACY EVENT TRACKING (backward compatible)
+    // ================================================================
 
     /**
      * Track a game event. Writes to TrustPrism activity logs.
+     * This is the legacy generic tracker — prefer the typed sub-modules.
      */
     public async trackEvent(eventType: string, data: Record<string, any> = {}): Promise<TrackEventResponse> {
         if (!eventType) throw new Error("[TrustPrism] eventType is required");
@@ -84,17 +302,20 @@ export class TrustPrismSDK {
         const result = await this.request<TrackEventResponse>("POST", "/api/telemetry/track", {
             sessionId: this.currentSessionId,
             eventType,
-            data
+            data,
         });
 
         this.log(`Event tracked: ${eventType}`, result);
         return result;
     }
 
+    // ================================================================
     //  AI PROXY
+    // ================================================================
 
     /**
      * Generate an AI response through TrustPrism's proxy.
+     * Automatically tracks the request and response.
      */
     private async aiGenerate(options: AIGenerateOptions): Promise<AIGenerateResponse> {
         if (!options.prompt) throw new Error("[TrustPrism] prompt is required");
@@ -107,8 +328,15 @@ export class TrustPrismSDK {
             provider = "gemini",
             temperature = 0.7,
             maxTokens = 300,
-            metadata = {}
+            metadata = {},
         } = options;
+
+        // Track the AI request
+        const requestEvent = this.pushEvent('ai_request', {
+            requestType: 'custom',
+            prompt,
+            context: { systemPrompt, model, provider, ...metadata },
+        } as AIRequestEvent);
 
         const result = await this.request<AIGenerateResponse>("POST", "/api/ai/generate", {
             sessionId: this.currentSessionId,
@@ -118,35 +346,132 @@ export class TrustPrismSDK {
             provider,
             temperature,
             maxTokens,
-            metadata
+            metadata,
         });
+
+        // Track the AI response
+        this.pushEvent('ai_response', {
+            requestId: requestEvent.id,
+            response: result.response,
+            model,
+            provider,
+            latencyMs: result.usage?.latencyMs,
+            tokens: result.usage?.totalTokens,
+        } as AIResponseEvent);
 
         this.log("AI response received", {
             model,
             tokens: result.usage?.totalTokens,
-            latencyMs: result.usage?.latencyMs
+            latencyMs: result.usage?.latencyMs,
         });
 
         return result;
     }
 
+    // ================================================================
     //  UTILITIES
+    // ================================================================
 
-    /**
-     * Get the current session ID (or null if no session is active).
-     */
+    /** Get the current session ID (or null if no session is active). */
     public get sessionId(): string | null {
         return this.currentSessionId;
     }
 
-    /**
-     * Check if a session is currently active.
-     */
+    /** Check if a session is currently active. */
     public get isSessionActive(): boolean {
         return this.currentSessionId !== null;
     }
 
+    /** Get the number of buffered events waiting to be flushed. */
+    public get bufferedEventCount(): number {
+        return this.eventBuffer.size;
+    }
+
+    /** Manually trigger a flush of buffered events. */
+    public async flush(): Promise<number> {
+        return this.eventBuffer.flush();
+    }
+
+    // ================================================================
     //  INTERNAL HELPERS
+    // ================================================================
+
+    /**
+     * Push an event to the buffer and feed it to the metrics engine.
+     */
+    private pushEvent(category: string, data: Record<string, any>): BufferedEvent {
+        this.requireSession();
+
+        const sessionTimeMs = Date.now() - this.sessionStartMs;
+        const event = this.eventBuffer.push(
+            this.currentSessionId!,
+            category as any,
+            sessionTimeMs,
+            data,
+        );
+
+        // Feed to metrics engine for derived computation
+        this.metricsEngine.ingest(event);
+
+        return event;
+    }
+
+    /**
+     * Flush events to the backend via HTTP POST.
+     */
+    private async flushEvents(events: BufferedEvent[]): Promise<FlushResponse> {
+        if (events.length === 0) {
+            return { received: 0, processedAt: new Date().toISOString() };
+        }
+
+        try {
+            const response = await this.request<FlushResponse>("POST", "/api/telemetry/batch", {
+                sessionId: this.currentSessionId,
+                events,
+                metrics: this.metricsEngine.getSnapshot(),
+            });
+            return response;
+        } catch (err) {
+            // If the batch endpoint doesn't exist, try sending events individually
+            this.log("Batch endpoint failed, attempting individual sends", err);
+
+            let received = 0;
+            for (const event of events) {
+                try {
+                    await this.request("POST", "/api/telemetry/track", {
+                        sessionId: event.sessionId,
+                        eventType: `${event.category}`,
+                        data: {
+                            ...event.data,
+                            _eventId: event.id,
+                            _sessionTimeMs: event.sessionTimeMs,
+                            _timestamp: event.timestamp,
+                        },
+                    });
+                    received++;
+                } catch {
+                    // Individual event failed — will be retried by buffer
+                    break;
+                }
+            }
+
+            return { received, processedAt: new Date().toISOString() };
+        }
+    }
+
+    /**
+     * Build a complete session summary for export.
+     */
+    private buildSessionSummary(): SessionSummary {
+        return {
+            sessionId: this.currentSessionId || '',
+            participantId: this.currentParticipantId || '',
+            startedAt: this.sessionStartedAt || '',
+            totalEvents: this.eventBuffer.size,
+            metrics: this.metricsEngine.getSnapshot(),
+            activityLog: [...this.eventBuffer.peek()],
+        };
+    }
 
     private requireSession(): void {
         if (!this.currentSessionId) {
@@ -163,9 +488,9 @@ export class TrustPrismSDK {
             method,
             headers: {
                 "Content-Type": "application/json",
-                "x-api-key": this.apiKey
+                "x-api-key": this.apiKey,
             },
-            body: body ? JSON.stringify(body) : undefined
+            body: body ? JSON.stringify(body) : undefined,
         });
 
         if (!response.ok) {
