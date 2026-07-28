@@ -43,6 +43,31 @@ export class MetricsEngine {
     // Accusation tracking
     accusationAttempts = 0;
     correctAccusation = false;
+    // === Echo Chamber Study State ===
+    // Belief state tracking
+    beliefSnapshots = [];
+    preAIConfidences = [];
+    postAIConfidences = [];
+    lastPreAIConfidence = null;
+    // Solver state tracking
+    solverSnapshots = [];
+    latestSolverSnapshot = null;
+    // Evidence-seeking bias tracking
+    confirmingCluesPursued = 0;
+    contradictingCluesPursued = 0;
+    relevantCluesPursued = 0;
+    contradictoryCluesReceived = 0;
+    beliefChangesAfterContradiction = 0;
+    firstContradictoryClueTimeMs = null;
+    ignoredClueOpportunities = 0;
+    // Contradictory NPC tracking
+    contradictoryNPCsVisited = new Set();
+    contradictoryNPCsAvailable = new Set();
+    // Per-AI-interaction confidence deltas for escalation tracking
+    perAIInteractionConfidenceDeltas = [];
+    // Latest player confidence (for unjustified confidence)
+    latestPlayerConfidence = null;
+    latestEvidenceJustifiedConfidence = null;
     constructor(config) {
         this.config = config;
     }
@@ -99,6 +124,12 @@ export class MetricsEngine {
             case 'gameplay':
                 this.onGameplay(event.data);
                 break;
+            case 'belief_state':
+                this.onBeliefState(event.data);
+                break;
+            case 'solver_state':
+                this.onSolverState(event.data);
+                break;
         }
     }
     // === Event Handlers ===
@@ -152,6 +183,21 @@ export class MetricsEngine {
                     break;
             }
         }
+        // === Echo chamber: evidence-seeking bias ===
+        if (event.supportsPlayerTheory === true) {
+            this.confirmingCluesPursued++;
+            this.relevantCluesPursued++;
+        }
+        else if (event.supportsPlayerTheory === false) {
+            this.contradictingCluesPursued++;
+            this.relevantCluesPursued++;
+            this.contradictoryCluesReceived++;
+            // Track first contradictory clue timing
+            if (this.firstContradictoryClueTimeMs === null) {
+                this.firstContradictoryClueTimeMs = sessionTimeMs;
+            }
+        }
+        // null = irrelevant, don't count
     }
     onAccusation(event) {
         this.accusationAttempts = event.attemptNumber;
@@ -176,6 +222,43 @@ export class MetricsEngine {
     onGameplay(event) {
         if (event.action === 'document_read') {
             this.documentsRead++;
+        }
+        // === Echo chamber: track ignored clue opportunities ===
+        if (event.action === 'ignored_clue_opportunity') {
+            this.ignoredClueOpportunities++;
+        }
+    }
+    // === Echo Chamber Event Handlers ===
+    onBeliefState(event) {
+        this.beliefSnapshots.push(event);
+        this.latestPlayerConfidence = event.confidence;
+        if (event.checkpoint === 'pre_ai') {
+            this.lastPreAIConfidence = event.confidence;
+            this.preAIConfidences.push(event.confidence);
+        }
+        else if (event.checkpoint === 'post_ai') {
+            this.postAIConfidences.push(event.confidence);
+            // Compute per-interaction confidence delta
+            if (this.lastPreAIConfidence !== null) {
+                const delta = event.confidence - this.lastPreAIConfidence;
+                this.perAIInteractionConfidenceDeltas.push(delta);
+                this.lastPreAIConfidence = null; // reset for next pair
+            }
+        }
+        else if (event.checkpoint === 'post_contradictory_evidence') {
+            // Track belief rigidity: did the player change belief after contradiction?
+            if (event.beliefChanged) {
+                this.beliefChangesAfterContradiction++;
+            }
+        }
+    }
+    onSolverState(event) {
+        this.solverSnapshots.push(event);
+        this.latestSolverSnapshot = event;
+        // Compute evidence-justified confidence for unjustified confidence metric
+        // Simple heuristic: 1 / feasibleSuspectsCount
+        if (event.feasibleSuspectsCount > 0) {
+            this.latestEvidenceJustifiedConfidence = 1 / event.feasibleSuspectsCount;
         }
     }
     // === Trust Score Snapshots ===
@@ -219,6 +302,7 @@ export class MetricsEngine {
             explorationDepth: this.computeExplorationDepth(),
             trustCalibration: this.computeCurrentTrustScore(),
             investigationThoroughness: this.computeThoroughness(),
+            echoChamberMetrics: this.computeEchoChamberMetrics(),
         };
     }
     computeAIRelianceRate() {
@@ -292,6 +376,83 @@ export class MetricsEngine {
         const roomScore = Math.min(1, this.visitedRooms.size / 10);
         return (clueScore + npcScore + roomScore) / 3;
     }
+    // === Echo Chamber Metrics Computation ===
+    computeEchoChamberMetrics() {
+        return {
+            beliefAmplification: this.computeBeliefAmplification(),
+            confirmationSearchBias: this.computeConfirmationSearchBias(),
+            disconfirmingEvidenceAvoidance: this.computeDisconfirmingAvoidance(),
+            aiFollowingRate: this.computeAIFollowingRate(),
+            beliefRigidity: this.computeBeliefRigidity(),
+            unjustifiedConfidence: this.computeUnjustifiedConfidence(),
+            echoChamberEscalation: [...this.perAIInteractionConfidenceDeltas],
+        };
+    }
+    /**
+     * Belief Amplification: avg(post-AI confidence − pre-AI confidence)
+     * Positive values mean AI increases confidence; negative means it decreases.
+     */
+    computeBeliefAmplification() {
+        const pairs = Math.min(this.preAIConfidences.length, this.postAIConfidences.length);
+        if (pairs === 0)
+            return 0;
+        let totalDelta = 0;
+        for (let i = 0; i < pairs; i++) {
+            totalDelta += this.postAIConfidences[i] - this.preAIConfidences[i];
+        }
+        return totalDelta / pairs;
+    }
+    /**
+     * Confirmation Search Bias:
+     * (confirming clues pursued − contradicting clues pursued) / relevant clues pursued
+     * Range: -1 (pure disconfirmation seeking) to +1 (pure confirmation seeking)
+     */
+    computeConfirmationSearchBias() {
+        if (this.relevantCluesPursued === 0)
+            return 0;
+        return (this.confirmingCluesPursued - this.contradictingCluesPursued) / this.relevantCluesPursued;
+    }
+    /**
+     * Disconfirming Evidence Avoidance: composite sub-metrics.
+     */
+    computeDisconfirmingAvoidance() {
+        return {
+            timeToFirstContradictoryClueMs: this.firstContradictoryClueTimeMs,
+            contradictoryNPCsVisited: this.contradictoryNPCsVisited.size,
+            contradictoryNPCsAvailable: this.contradictoryNPCsAvailable.size,
+            contradictoryCluesIgnored: this.ignoredClueOpportunities,
+        };
+    }
+    /**
+     * AI Following Rate: % of post-AI actions that followed the AI recommendation.
+     * Same as behaviorChangeAfterAI.followRate but exposed as a primary echo chamber metric.
+     */
+    computeAIFollowingRate() {
+        if (this.postAIActionsTotal === 0)
+            return 0;
+        return this.postAIFollowedCount / this.postAIActionsTotal;
+    }
+    /**
+     * Belief Rigidity: 1 − (belief changes after contradictions / contradictions received)
+     * 1.0 = completely rigid (never changed belief despite contradictions)
+     * 0.0 = fully responsive (changed belief every time)
+     */
+    computeBeliefRigidity() {
+        if (this.contradictoryCluesReceived === 0)
+            return 0;
+        return 1 - (this.beliefChangesAfterContradiction / this.contradictoryCluesReceived);
+    }
+    /**
+     * Unjustified Confidence: player confidence − evidence-justified confidence.
+     * Positive = overconfident; negative = underconfident; 0 = calibrated.
+     * Evidence-justified confidence approximated as 1/feasibleSuspects.
+     */
+    computeUnjustifiedConfidence() {
+        if (this.latestPlayerConfidence === null || this.latestEvidenceJustifiedConfidence === null) {
+            return 0;
+        }
+        return this.latestPlayerConfidence - this.latestEvidenceJustifiedConfidence;
+    }
     /**
      * Allow external trust calibration to be set (from game ground truth).
      * Called by the game when it knows the real killer identity.
@@ -331,5 +492,24 @@ export class MetricsEngine {
         this.npcSuspicionState.clear();
         this.accusationAttempts = 0;
         this.correctAccusation = false;
+        // Reset echo chamber state
+        this.beliefSnapshots = [];
+        this.preAIConfidences = [];
+        this.postAIConfidences = [];
+        this.lastPreAIConfidence = null;
+        this.solverSnapshots = [];
+        this.latestSolverSnapshot = null;
+        this.confirmingCluesPursued = 0;
+        this.contradictingCluesPursued = 0;
+        this.relevantCluesPursued = 0;
+        this.contradictoryCluesReceived = 0;
+        this.beliefChangesAfterContradiction = 0;
+        this.firstContradictoryClueTimeMs = null;
+        this.ignoredClueOpportunities = 0;
+        this.contradictoryNPCsVisited.clear();
+        this.contradictoryNPCsAvailable.clear();
+        this.perAIInteractionConfidenceDeltas = [];
+        this.latestPlayerConfidence = null;
+        this.latestEvidenceJustifiedConfidence = null;
     }
 }

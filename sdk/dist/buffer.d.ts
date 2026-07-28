@@ -1,4 +1,4 @@
-import { BufferedEvent, EventCategory, FlushResponse } from './types';
+import { BufferedEvent, EventCategory, FlushResponse } from './types.js';
 export interface EventBufferConfig {
     /** Max events to hold (oldest dropped if exceeded). Default: 10000 */
     maxSize: number;

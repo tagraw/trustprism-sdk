@@ -6,7 +6,7 @@ import {
     BufferedEvent,
     EventCategory,
     FlushResponse,
-} from './types';
+} from './types.js';
 
 /** Generate a short pseudo-random ID (no crypto dependency). */
 function generateId(): string {

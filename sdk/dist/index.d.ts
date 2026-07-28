@@ -1,9 +1,9 @@
-import { TrustPrismSDK } from './client';
-import { TrustPrismConfig } from './types';
-export * from './types';
-export * from './client';
-export * from './buffer';
-export * from './metrics';
+import { TrustPrismSDK } from './client.js';
+import { TrustPrismConfig } from './types.js';
+export * from './types.js';
+export * from './client.js';
+export * from './buffer.js';
+export * from './metrics.js';
 /**
  * Factory method — the primary way to create a TrustPrism instance.
  *

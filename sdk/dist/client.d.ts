@@ -1,4 +1,4 @@
-import { TrustPrismConfig, StartSessionOptions, StartSessionResponse, EndSessionOptions, EndSessionResponse, AIGenerateOptions, AIGenerateResponse, TrackEventResponse, DecisionEvent, AIRequestEvent, AIResponseEvent, PostAIActionEvent, GameplayEvent, NPCInteractionEvent, ClueEvent, AccusationEvent, RoomEvent, MinigameEvent, ScoreEvent, DerivedMetrics, BufferedEvent, SessionSummary } from './types';
+import { TrustPrismConfig, StartSessionOptions, StartSessionResponse, EndSessionOptions, EndSessionResponse, AIGenerateOptions, AIGenerateResponse, TrackEventResponse, DecisionEvent, AIRequestEvent, AIResponseEvent, PostAIActionEvent, GameplayEvent, NPCInteractionEvent, ClueEvent, AccusationEvent, RoomEvent, MinigameEvent, ScoreEvent, DerivedMetrics, BufferedEvent, SessionSummary, BeliefStateEvent, SolverStateEvent } from './types.js';
 export declare class TrustPrismSDK {
     private apiKey;
     private baseUrl;
@@ -51,6 +51,14 @@ export declare class TrustPrismSDK {
     /** Custom event tracking */
     custom: {
         track: (eventName: string, data?: Record<string, any>) => BufferedEvent;
+    };
+    /** Player belief state tracking (echo chamber study) */
+    beliefState: {
+        checkpoint: (event: BeliefStateEvent) => BufferedEvent;
+    };
+    /** CSP solver state tracking (echo chamber study) */
+    solver: {
+        snapshot: (event: SolverStateEvent) => BufferedEvent;
     };
     /** Derived metrics */
     metrics: {

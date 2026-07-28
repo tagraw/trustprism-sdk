@@ -1,8 +1,8 @@
 // ============================================================
 // TrustPrism SDK — Main Client
 // ============================================================
-import { EventBuffer } from './buffer';
-import { MetricsEngine } from './metrics';
+import { EventBuffer } from './buffer.js';
+import { MetricsEngine } from './metrics.js';
 export class TrustPrismSDK {
     apiKey;
     baseUrl;
@@ -35,6 +35,10 @@ export class TrustPrismSDK {
     scores;
     /** Custom event tracking */
     custom;
+    /** Player belief state tracking (echo chamber study) */
+    beliefState;
+    /** CSP solver state tracking (echo chamber study) */
+    solver;
     /** Derived metrics */
     metrics;
     /** Data export */
@@ -98,6 +102,12 @@ export class TrustPrismSDK {
         };
         this.custom = {
             track: (eventName, data = {}) => this.pushEvent('custom', { eventName, data }),
+        };
+        this.beliefState = {
+            checkpoint: (event) => this.pushEvent('belief_state', event),
+        };
+        this.solver = {
+            snapshot: (event) => this.pushEvent('solver_state', event),
         };
         this.metrics = {
             getSnapshot: () => this.metricsEngine.getSnapshot(),

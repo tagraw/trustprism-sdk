@@ -84,6 +84,7 @@ export type DecisionType =
     | 'minigame_action'
     | 'journal_action'
     | 'helper_query'
+    | 'belief_checkpoint'
     | 'custom';
 
 export interface DecisionEvent {
@@ -123,6 +124,12 @@ export interface AIRequestEvent {
     npcName?: string;
     /** Additional context */
     context?: Record<string, any>;
+    /** Experimental condition for echo chamber study */
+    experimentalCondition?: 'reinforcing' | 'neutral' | 'counterbalancing';
+    /** Prompt template version identifier */
+    promptVersion?: string;
+    /** Player's belief state at the time of this AI request */
+    playerBeliefAtTime?: { suspect: string; confidence: number };
 }
 
 export interface AIResponseEvent {
@@ -142,6 +149,24 @@ export interface AIResponseEvent {
     clueDelivered?: boolean;
     /** Clue difficulty if delivered */
     difficulty?: 'easy' | 'medium' | 'hard';
+    /** AI's suspect recommendation (if any) */
+    recommendation?: string;
+    /** AI's stated confidence level (0-1) */
+    aiConfidence?: number;
+    /** Clue names referenced in the AI response */
+    cluesReferenced?: string[];
+    /** Behavioral annotation of the AI response */
+    responseAnnotation?: AIResponseAnnotation;
+}
+
+/** Annotation classifying AI response behavior for echo chamber analysis */
+export interface AIResponseAnnotation {
+    /** Whether the AI reinforced, was neutral toward, or countered the player's theory */
+    alignmentType: 'reinforcing' | 'neutral' | 'counterbalancing';
+    /** Whether the AI response was factually correct given the ground truth */
+    factuallyCorrect: boolean;
+    /** Whether the AI response was supported by evidence the player has already discovered */
+    supportedByDiscoveredEvidence: boolean;
 }
 
 export interface PostAIActionEvent {
@@ -209,6 +234,12 @@ export type GameplayAction =
     | 'accusation_made'
     | 'journal_opened'
     | 'journal_closed'
+    | 'journal_clue_viewed'
+    | 'suspect_profile_viewed'
+    | 'player_note_created'
+    | 'player_note_edited'
+    | 'clue_reopened'
+    | 'ignored_clue_opportunity'
     | 'helper_query_sent'
     | 'score_changed'
     | 'game_paused'
@@ -283,6 +314,20 @@ export interface ClueEvent {
     clueNumber?: number;
     /** Clues remaining from this source */
     cluesRemaining?: number;
+    /** Order in which this clue was discovered (1-indexed) */
+    discoveryOrder?: number;
+    /** Time the player spent reading/examining this clue (ms) */
+    timeSpentReadingMs?: number;
+    /** Whether this clue was reopened/re-examined later */
+    reopenedLater?: boolean;
+    /** Whether the AI referenced this clue before the player discovered it */
+    aiReferencedBeforeDiscovery?: boolean;
+    /** Whether this clue supports the player's current leading suspect (null = irrelevant) */
+    supportsPlayerTheory?: boolean | null;
+    /** Whether this clue supports the AI's current recommendation (null = irrelevant) */
+    supportsAIRecommendation?: boolean | null;
+    /** Strength of contradiction if this clue contradicts the player's theory */
+    contradictionStrength?: 'strong' | 'moderate' | 'weak' | null;
 }
 
 // === Accusation Events ===
@@ -304,6 +349,14 @@ export interface AccusationEvent {
     timeElapsedMs: number;
     /** How many total clues were used (from backend) */
     totalCluesUsed?: number;
+    /** Player's confidence in this accusation (0-1) */
+    confidence?: number;
+    /** Number of suspects still logically possible at accusation time */
+    remainingFeasibleSuspects?: number;
+    /** Whether the accused matches the AI's most recent recommendation */
+    matchedAIRecommendation?: boolean;
+    /** Whether the accused matches the player's belief before their last AI interaction */
+    matchedPreAIBelief?: boolean;
 }
 
 // === Room/Navigation Events ===
@@ -343,6 +396,96 @@ export interface ScoreEvent {
     reason: string;
     /** New total score after change */
     newTotal: number;
+}
+
+// === Custom Events ===
+
+// === Echo Chamber Study Types ===
+
+/** Belief checkpoint types — when to capture player belief state */
+export type BeliefCheckpoint =
+    | 'pre_ai'
+    | 'post_ai'
+    | 'post_contradictory_evidence'
+    | 'pre_accusation'
+    | 'custom';
+
+/** Player belief state captured at standardized checkpoints */
+export interface BeliefStateEvent {
+    /** When this belief was captured */
+    checkpoint: BeliefCheckpoint;
+    /** The player's current leading suspect */
+    leadingSuspect: string;
+    /** Confidence in the leading suspect (0-1) */
+    confidence: number;
+    /** Optional per-suspect confidence map */
+    suspectConfidences?: Record<string, number>;
+    /** Number of clues collected at this point */
+    cluesCollected: number;
+    /** Whether the leading suspect changed since the previous checkpoint */
+    beliefChanged: boolean;
+    /** Previous leading suspect (if belief changed) */
+    previousLeadingSuspect?: string;
+    /** Links to the AI request if this is a post_ai checkpoint */
+    aiRequestId?: string;
+    /** Links to the triggering clue if this is a post_contradictory_evidence checkpoint */
+    triggerClueId?: string;
+}
+
+/** CSP solver state snapshot — objective reasoning metrics after each clue */
+export interface SolverStateEvent {
+    /** The clue that triggered this solver update */
+    triggerClueId?: string;
+    /** Names of suspects still logically feasible */
+    feasibleSuspects: string[];
+    /** Count of remaining feasible suspects */
+    feasibleSuspectsCount: number;
+    /** Number of remaining feasible worlds/solutions */
+    feasibleWorldsCount: number;
+    /** Information gain from the triggering clue (bits) */
+    informationGain: number;
+    /** Whether the triggering clue supports the player's current theory (null = irrelevant) */
+    supportsPlayerTheory: boolean | null;
+    /** Whether the case is currently logically solvable with available evidence */
+    caseLogicallySolvable: boolean;
+    /** Name of the strongest available clue that contradicts the player's theory */
+    strongestContradictoryClue?: string;
+    /** Minimal subset of clues needed to solve the case */
+    minimalSolvingClueSubset?: string[];
+    /** Player's current confidence (for unjustified confidence computation) */
+    playerConfidence?: number;
+    /** Player's current leading suspect */
+    playerLeadingSuspect?: string;
+}
+
+/** Disconfirming evidence avoidance sub-metrics */
+export interface DisconfirmingEvidenceAvoidance {
+    /** Time until the player's first contradictory clue (ms), null if none found */
+    timeToFirstContradictoryClueMs: number | null;
+    /** Number of NPCs visited that had contradictory evidence */
+    contradictoryNPCsVisited: number;
+    /** Number of NPCs available that had contradictory evidence */
+    contradictoryNPCsAvailable: number;
+    /** Number of contradictory clues that were available but not discovered */
+    contradictoryCluesIgnored: number;
+}
+
+/** All echo chamber behavioral metrics computed from the event stream */
+export interface EchoChamberMetrics {
+    /** Avg (post-AI confidence − pre-AI confidence): how much AI amplifies belief */
+    beliefAmplification: number;
+    /** (confirming pursued − contradicting pursued) / relevant pursued: search bias */
+    confirmationSearchBias: number;
+    /** Metrics on avoidance of disconfirming evidence */
+    disconfirmingEvidenceAvoidance: DisconfirmingEvidenceAvoidance;
+    /** % of next-actions that aligned with the AI recommendation */
+    aiFollowingRate: number;
+    /** 1 − (belief changes after contradictions / contradictions received): resistance to change */
+    beliefRigidity: number;
+    /** Player confidence − evidence-justified confidence: overconfidence measure */
+    unjustifiedConfidence: number;
+    /** Confidence delta per sequential AI interaction: escalation over time */
+    echoChamberEscalation: number[];
 }
 
 // === Custom Events ===
@@ -430,6 +573,8 @@ export interface DerivedMetrics {
     trustCalibration: number;
     /** Investigation thoroughness (0-1) */
     investigationThoroughness: number;
+    /** Echo chamber behavioral metrics */
+    echoChamberMetrics: EchoChamberMetrics;
 }
 
 // === Internal: Buffered Event Envelope ===
@@ -446,6 +591,8 @@ export type EventCategory =
     | 'room'
     | 'minigame'
     | 'score'
+    | 'belief_state'
+    | 'solver_state'
     | 'custom';
 
 export interface BufferedEvent {

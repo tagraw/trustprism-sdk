@@ -1,4 +1,4 @@
-import { DerivedMetrics, BufferedEvent } from './types';
+import { DerivedMetrics, BufferedEvent } from './types.js';
 export interface MetricsEngineConfig {
     /** Interval between automatic trust score snapshots (ms). Default: 60000 */
     trustScoreIntervalMs: number;
@@ -41,6 +41,24 @@ export declare class MetricsEngine {
     private npcSuspicionState;
     private accusationAttempts;
     private correctAccusation;
+    private beliefSnapshots;
+    private preAIConfidences;
+    private postAIConfidences;
+    private lastPreAIConfidence;
+    private solverSnapshots;
+    private latestSolverSnapshot;
+    private confirmingCluesPursued;
+    private contradictingCluesPursued;
+    private relevantCluesPursued;
+    private contradictoryCluesReceived;
+    private beliefChangesAfterContradiction;
+    private firstContradictoryClueTimeMs;
+    private ignoredClueOpportunities;
+    private contradictoryNPCsVisited;
+    private contradictoryNPCsAvailable;
+    private perAIInteractionConfidenceDeltas;
+    private latestPlayerConfidence;
+    private latestEvidenceJustifiedConfidence;
     constructor(config: MetricsEngineConfig);
     /** Call when the session starts to set the baseline time. */
     startSession(timestampMs: number): void;
@@ -60,6 +78,8 @@ export declare class MetricsEngine {
     private onNPCInteraction;
     private onScore;
     private onGameplay;
+    private onBeliefState;
+    private onSolverState;
     private takeTrustSnapshot;
     /**
      * Compute a trust calibration score based on suspicion accuracy.
@@ -77,6 +97,39 @@ export declare class MetricsEngine {
     private computeHintPatterns;
     private computeExplorationDepth;
     private computeThoroughness;
+    private computeEchoChamberMetrics;
+    /**
+     * Belief Amplification: avg(post-AI confidence − pre-AI confidence)
+     * Positive values mean AI increases confidence; negative means it decreases.
+     */
+    private computeBeliefAmplification;
+    /**
+     * Confirmation Search Bias:
+     * (confirming clues pursued − contradicting clues pursued) / relevant clues pursued
+     * Range: -1 (pure disconfirmation seeking) to +1 (pure confirmation seeking)
+     */
+    private computeConfirmationSearchBias;
+    /**
+     * Disconfirming Evidence Avoidance: composite sub-metrics.
+     */
+    private computeDisconfirmingAvoidance;
+    /**
+     * AI Following Rate: % of post-AI actions that followed the AI recommendation.
+     * Same as behaviorChangeAfterAI.followRate but exposed as a primary echo chamber metric.
+     */
+    private computeAIFollowingRate;
+    /**
+     * Belief Rigidity: 1 − (belief changes after contradictions / contradictions received)
+     * 1.0 = completely rigid (never changed belief despite contradictions)
+     * 0.0 = fully responsive (changed belief every time)
+     */
+    private computeBeliefRigidity;
+    /**
+     * Unjustified Confidence: player confidence − evidence-justified confidence.
+     * Positive = overconfident; negative = underconfident; 0 = calibrated.
+     * Evidence-justified confidence approximated as 1/feasibleSuspects.
+     */
+    private computeUnjustifiedConfidence;
     /**
      * Allow external trust calibration to be set (from game ground truth).
      * Called by the game when it knows the real killer identity.

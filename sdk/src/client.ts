@@ -26,9 +26,11 @@ import {
     BufferedEvent,
     FlushResponse,
     SessionSummary,
-} from './types';
-import { EventBuffer } from './buffer';
-import { MetricsEngine } from './metrics';
+    BeliefStateEvent,
+    SolverStateEvent,
+} from './types.js';
+import { EventBuffer } from './buffer.js';
+import { MetricsEngine } from './metrics.js';
 
 export class TrustPrismSDK {
     private apiKey: string;
@@ -96,6 +98,16 @@ export class TrustPrismSDK {
     /** Custom event tracking */
     public custom: {
         track: (eventName: string, data?: Record<string, any>) => BufferedEvent;
+    };
+
+    /** Player belief state tracking (echo chamber study) */
+    public beliefState: {
+        checkpoint: (event: BeliefStateEvent) => BufferedEvent;
+    };
+
+    /** CSP solver state tracking (echo chamber study) */
+    public solver: {
+        snapshot: (event: SolverStateEvent) => BufferedEvent;
     };
 
     /** Derived metrics */
@@ -182,6 +194,14 @@ export class TrustPrismSDK {
 
         this.custom = {
             track: (eventName, data = {}) => this.pushEvent('custom', { eventName, data }),
+        };
+
+        this.beliefState = {
+            checkpoint: (event) => this.pushEvent('belief_state', event),
+        };
+
+        this.solver = {
+            snapshot: (event) => this.pushEvent('solver_state', event),
         };
 
         this.metrics = {
