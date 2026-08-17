@@ -1,4 +1,4 @@
-import { TrustPrismConfig, StartSessionOptions, StartSessionResponse, EndSessionOptions, EndSessionResponse, AIGenerateOptions, AIGenerateResponse, TrackEventResponse, DecisionEvent, AIRequestEvent, AIResponseEvent, PostAIActionEvent, GameplayEvent, NPCInteractionEvent, ClueEvent, AccusationEvent, RoomEvent, MinigameEvent, ScoreEvent, DerivedMetrics, BufferedEvent, SessionSummary, BeliefStateEvent, SolverStateEvent } from './types.js';
+import { TrustPrismConfig, StartSessionOptions, StartSessionResponse, EndSessionOptions, EndSessionResponse, AIGenerateOptions, AIGenerateResponse, DecisionEvent, AIRequestEvent, AIResponseEvent, PostAIActionEvent, GameplayEvent, NPCInteractionEvent, ClueEvent, AccusationEvent, RoomEvent, MinigameEvent, ScoreEvent, DerivedMetrics, BufferedEvent, SessionSummary, BeliefStateEvent, SolverStateEvent, RecommendationIssuedEvent, RecommendationActionObservedEvent, ClueLifecycleEvent, JournalStateChangedEvent, DetectiveFollowupEvent, EndGameSurveyEvent } from './types.js';
 export declare class TrustPrismSDK {
     private apiKey;
     private baseUrl;
@@ -7,6 +7,7 @@ export declare class TrustPrismSDK {
     private debug;
     private sessionStartedAt;
     private sessionStartMs;
+    private eventSequence;
     private eventBuffer;
     private metricsEngine;
     /** AI proxy and tracking */
@@ -60,6 +61,27 @@ export declare class TrustPrismSDK {
     solver: {
         snapshot: (event: SolverStateEvent) => BufferedEvent;
     };
+    /** Recommendation tracking (investigative narrowing study) */
+    recommendations: {
+        issued: (event: RecommendationIssuedEvent) => BufferedEvent;
+        actionObserved: (event: RecommendationActionObservedEvent) => BufferedEvent;
+    };
+    /** Clue lifecycle tracking (distinct exposure stages) */
+    clueLifecycle: {
+        track: (event: ClueLifecycleEvent) => BufferedEvent;
+    };
+    /** Journal state change tracking */
+    journal: {
+        stateChanged: (event: JournalStateChangedEvent) => BufferedEvent;
+    };
+    /** Detective follow-up tracking */
+    detectiveFollowup: {
+        track: (event: DetectiveFollowupEvent) => BufferedEvent;
+    };
+    /** End-of-game survey submission */
+    survey: {
+        submit: (event: EndGameSurveyEvent) => BufferedEvent;
+    };
     /** Derived metrics */
     metrics: {
         getSnapshot: () => DerivedMetrics;
@@ -85,11 +107,6 @@ export declare class TrustPrismSDK {
      * Flushes all buffered events and ships derived metrics.
      */
     endSession(options?: EndSessionOptions): Promise<EndSessionResponse>;
-    /**
-     * Track a game event. Writes to TrustPrism activity logs.
-     * This is the legacy generic tracker — prefer the typed sub-modules.
-     */
-    trackEvent(eventType: string, data?: Record<string, any>): Promise<TrackEventResponse>;
     /**
      * Generate an AI response through TrustPrism's proxy.
      * Automatically tracks the request and response.

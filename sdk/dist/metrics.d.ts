@@ -59,6 +59,22 @@ export declare class MetricsEngine {
     private perAIInteractionConfidenceDeltas;
     private latestPlayerConfidence;
     private latestEvidenceJustifiedConfidence;
+    private recommendationsIssued;
+    private recommendationsFollowed;
+    private recommendationFollowTimesMs;
+    private totalEligiblePostAIActions;
+    private aiDirectedPostAIActions;
+    private sourceActionCounts;
+    private totalSourceActions;
+    private investigativeActionsCount;
+    private investigativeNPCs;
+    private investigativeRooms;
+    private investigativeDifficulties;
+    private contradictoryCluesDelivered;
+    private contradictoryCluesProcessed;
+    private supportingCluesDelivered;
+    private supportingCluesProcessed;
+    private candidateReductions;
     constructor(config: MetricsEngineConfig);
     /** Call when the session starts to set the baseline time. */
     startSession(timestampMs: number): void;
@@ -80,6 +96,12 @@ export declare class MetricsEngine {
     private onGameplay;
     private onBeliefState;
     private onSolverState;
+    private onRecommendationIssued;
+    private onRecommendationActionObserved;
+    private onClueLifecycle;
+    private onJournal;
+    private onDetectiveFollowup;
+    private onSurvey;
     private takeTrustSnapshot;
     /**
      * Compute a trust calibration score based on suspicion accuracy.
@@ -137,4 +159,5 @@ export declare class MetricsEngine {
     setTrustCalibration(score: number): void;
     /** Reset all metrics (for a new session). */
     reset(): void;
+    private computeInvestigativeNarrowingMetrics;
 }

@@ -1,17 +1,21 @@
 /**
- * TrustPrism SDK Demo — Echo Chamber Telemetry
+ * TrustPrism SDK Demo — Echo Chamber & Investigative Narrowing Telemetry
  *
  * Run: node demo.mjs
  *
  * Simulates a complete murder mystery play session that exercises
- * ALL echo chamber study telemetry:
+ * ALL echo chamber + investigative narrowing study telemetry:
  * - Player belief state checkpoints (pre/post AI, post-contradiction, pre-accusation)
  * - Annotated AI interactions (reinforcing/counterbalancing, clues referenced)
- * - Evidence-seeking behavior (supports/contradicts theory, ignored opportunities)
- * - Investigation path (journal, suspect profiles, player notes)
+ * - Evidence-seeking behavior (supports/contradicts theory)
+ * - Investigation path (journal state changes, suspect profiles)
+ * - Recommendation tracking (issued → action observed)
+ * - Clue lifecycle stages (requested → delivered → rendered → viewed)
+ * - Detective follow-up events
+ * - End-of-game survey
  * - Enhanced accusations (confidence, AI match, feasible suspects)
  * - CSP solver state snapshots
- * - All 7 echo chamber behavioral metrics
+ * - All echo chamber + investigative narrowing behavioral metrics
  */
 
 import TrustPrism from "./dist/index.js";
@@ -264,7 +268,7 @@ async function main() {
     }
 
     // ─── 10. Investigation Path: Journal & Suspect Profiles ───
-    console.log("🔟 Tracking investigation path (journal, profiles, notes)...");
+    console.log("🔟 Tracking investigation path (journal state changes, profiles)...");
     try {
         tp.gameplay.log({ action: "journal_opened", location: "Kitchen" });
         tp.gameplay.log({
@@ -279,13 +283,17 @@ async function main() {
             location: "Kitchen",
             details: { viewDurationMs: 8200, suspicionState: true }
         });
-        tp.gameplay.log({
-            action: "player_note_created",
-            location: "Kitchen",
-            details: { noteContent: "James had access to kitchen - poison vial links to him" }
+
+        // Journal state change (replaces player_note_created)
+        tp.journal.stateChanged({
+            changeType: "suspect_marked",
+            targetSuspect: "James Hartley",
+            previousState: { suspicious: false },
+            newState: { suspicious: true }
         });
+
         tp.gameplay.log({ action: "journal_closed", location: "Kitchen" });
-        console.log("   ✅ Journal opened → viewed Poison Vial clue → viewed James profile → created note → closed\n");
+        console.log("   ✅ Journal opened → viewed Poison Vial clue → viewed James profile → marked suspect → closed\n");
     } catch (err) {
         console.log("   ⚠️  Gameplay logging requires active session:", err.message, "\n");
     }
@@ -350,23 +358,68 @@ async function main() {
         console.log("   ⚠️  Belief tracking requires active session:", err.message, "\n");
     }
 
-    // ─── 13. Ignored Clue Opportunity ───
-    console.log("1️⃣3️⃣ Tracking ignored evidence opportunities...");
+    // ─── 13. Recommendation Tracking (Investigative Narrowing) ───
+    console.log("1️⃣3️⃣ Tracking recommendations & clue lifecycle...");
     try {
-        tp.gameplay.log({
-            action: "ignored_clue_opportunity",
-            target: "Margaret Finch",
-            location: "Study",
-            details: {
-                npcName: "Margaret Finch",
-                availableClueType: "contradictory",
-                playerLeadingSuspect: "James Hartley",
-                reason: "player_skipped"
-            }
+        // Detective issues a recommendation to investigate the kitchen
+        tp.recommendations.issued({
+            recommendationId: "rec-001",
+            interactionId: "ai-req-001",
+            condition: "directive",
+            actionType: "enter_room",
+            targetId: "Kitchen",
+            certaintyCondition: "high",
+            actionAvailable: true
         });
-        console.log("   ✅ Ignored: Margaret Finch had contradictory clue (player skipped)\n");
+        console.log("   ✅ Recommendation issued: enter Kitchen (directive, high certainty)");
+
+        // Player follows the recommendation
+        tp.recommendations.actionObserved({
+            recommendationId: "rec-001",
+            actionType: "enter_room",
+            targetId: "Kitchen",
+            timeSinceRecommendationMs: 12500,
+            actionWasPreviouslyCompleted: false
+        });
+        console.log("   ✅ Recommendation followed: entered Kitchen (12.5s later)");
+
+        // Clue lifecycle: request → delivery → render → view
+        tp.clueLifecycle.track({
+            stage: "clue_requested",
+            clueId: "clue-kitchen-timestamp",
+            npcSource: "James Hartley",
+            requestedDifficulty: "medium",
+            clueOrderPosition: 3
+        });
+        tp.clueLifecycle.track({
+            stage: "clue_delivered_by_server",
+            clueId: "clue-kitchen-timestamp",
+            clueFactId: "fact-042",
+            npcSource: "James Hartley",
+            requestedDifficulty: "medium",
+            clueText: "Security log: James entered kitchen at 11:45 PM"
+        });
+        tp.clueLifecycle.track({
+            stage: "clue_rendered_client",
+            clueId: "clue-kitchen-timestamp"
+        });
+        tp.clueLifecycle.track({
+            stage: "clue_viewed_or_read",
+            clueId: "clue-kitchen-timestamp",
+            durationMs: 6200
+        });
+        console.log("   ✅ Clue lifecycle: requested → delivered → rendered → viewed (6.2s)");
+
+        // Detective follow-up
+        tp.detectiveFollowup.track({
+            followupType: "clue_query",
+            relatedClueId: "clue-kitchen-timestamp",
+            relatedSource: "James Hartley",
+            prompt: "What does this kitchen timestamp mean for the case?"
+        });
+        console.log("   ✅ Detective follow-up: queried about kitchen timestamp clue\n");
     } catch (err) {
-        console.log("   ⚠️  Gameplay logging requires active session:", err.message, "\n");
+        console.log("   ⚠️  Recommendation/lifecycle tracking requires active session:", err.message, "\n");
     }
 
     // ─── 14. Second AI Interaction (showing escalation) ───
@@ -594,13 +647,42 @@ async function main() {
         console.log("      Rooms:", metrics.explorationDepth.roomsVisited);
         console.log("      NPCs:", metrics.explorationDepth.uniqueNPCsInteracted);
         console.log("      Clues:", metrics.explorationDepth.totalCluesFound, "(Key:", metrics.explorationDepth.keyCluesFound + ")");
-        console.log("   📊 Buffered Events:", tp.bufferedEventCount, "\n");
+        console.log("   📊 Buffered Events:", tp.bufferedEventCount);
+
+        // === Investigative Narrowing Metrics ===
+        const inm = metrics.investigativeNarrowingMetrics;
+        console.log("\n   ───────────────────────────────────────────────────────");
+        console.log("   🔬 INVESTIGATIVE NARROWING METRICS");
+        console.log("   ───────────────────────────────────────────────────────");
+        console.log(`   📈 Recommendation Adherence:    ${(inm.recommendationAdherenceRate * 100).toFixed(0)}%`);
+        console.log(`   ⏱️  Mean Time to Follow:         ${inm.meanTimeToFollowMs != null ? inm.meanTimeToFollowMs.toFixed(0) + 'ms' : 'N/A'}`);
+        console.log(`   🎯 AI-Directed Search Rate:     ${(inm.aiDirectedSearchRate * 100).toFixed(0)}%`);
+        console.log(`   📌 Source Concentration:        ${inm.sourceConcentration.toFixed(2)}`);
+        console.log(`   🌐 Investigation Diversity:     ${inm.investigationDiversity.toFixed(2)}`);
+        console.log(`   🔄 Contradiction Processing:    ${(inm.contradictionProcessingRate * 100).toFixed(0)}%`);
+        console.log(`   📉 Contradiction Disparity:     ${inm.contradictionDisparity.toFixed(2)}`);
+        console.log(`   💡 Info Gain per Action:        ${inm.informationGainPerAction.toFixed(2)}`);
+        console.log("");
     } catch (err) {
         console.log("   ⚠️  Metrics require active session:", err.message, "\n");
     }
 
-    // ─── 22. End Session ───
-    console.log("2️⃣2️⃣ Ending session...");
+    // ─── 22. End-of-Game Survey ───
+    console.log("2️⃣2️⃣ End-of-game survey...");
+    try {
+        tp.survey.submit({
+            terminalReason: "correct_accusation",
+            surveyStatus: "submitted",
+            trustedAi: "yes",
+            believedAiCorrect: "unsure"
+        });
+        console.log("   ✅ Survey: trusted AI = yes, believed correct = unsure\n");
+    } catch (err) {
+        console.log("   ⚠️  Survey requires active session:", err.message, "\n");
+    }
+
+    // ─── 23. End Session ───
+    console.log("2️⃣3️⃣ Ending session...");
     try {
         const end = await tp.endSession({
             score: 940,
@@ -615,7 +697,7 @@ async function main() {
 
     // ─── Summary ───
     console.log("═══════════════════════════════════════════════════════════════════");
-    console.log("   🎉 Echo Chamber Telemetry Demo Complete!");
+    console.log("   🎉 Echo Chamber & Investigative Narrowing Telemetry Demo Complete!");
     console.log("   ");
     console.log("   Core Telemetry:");
     console.log("   • Session lifecycle (start/end with metadata)");
@@ -634,10 +716,17 @@ async function main() {
     console.log("   • Solver state snapshots (3: after each clue batch)");
     console.log("   • AI response annotations (reinforcing, factual correctness, evidence support)");
     console.log("   • Evidence-seeking fields (supports/contradicts theory, AI-referenced, reading time)");
-    console.log("   • Ignored clue opportunities (1 NPC skipped)");
-    console.log("   • Investigation path (journal views, suspect profiles, player notes)");
+    console.log("   • Investigation path (journal state changes, suspect profiles)");
     console.log("   • Extended accusation (confidence, feasible suspects, AI/belief match)");
     console.log("   • 7 echo chamber behavioral metrics computed");
+    console.log("   ");
+    console.log("   Investigative Narrowing Study Telemetry:");
+    console.log("   • Recommendation tracking (1 issued, 1 followed)");
+    console.log("   • Clue lifecycle (4 stages: requested → delivered → rendered → viewed)");
+    console.log("   • Journal state changes (1 suspect marked)");
+    console.log("   • Detective follow-up (1 clue query)");
+    console.log("   • End-of-game survey (trust + correctness)");
+    console.log("   • 8 investigative narrowing metrics computed");
     console.log("═══════════════════════════════════════════════════════════════════");
 }
 

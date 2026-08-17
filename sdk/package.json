@@ -1,6 +1,6 @@
 {
     "name": "@trustprism/sdk",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "SDK for integrating games with TrustPrism — session tracking, event telemetry, and AI proxy",
     "type": "module",
     "main": "dist/index.js",

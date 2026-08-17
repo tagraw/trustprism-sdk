@@ -48,14 +48,16 @@ export class EventBuffer {
     /**
      * Push an event into the buffer. Auto-flushes if threshold reached.
      */
-    push(sessionId, category, sessionTimeMs, data) {
+    push(sessionId, category, sessionTimeMs, sequence, data) {
         const event = {
-            id: generateId(),
-            sessionId,
-            category,
-            timestamp: new Date().toISOString(),
-            sessionTimeMs,
-            data,
+            event_id: generateId(),
+            session_id: sessionId,
+            event_type: category,
+            occurred_at_utc: new Date().toISOString(),
+            client_elapsed_ms: sessionTimeMs,
+            sequence,
+            schema_version: 'telemetry-1',
+            payload: data,
         };
         this.buffer.push(event);
         // Cap buffer size — drop oldest events

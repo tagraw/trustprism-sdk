@@ -10,7 +10,6 @@ import {
     EndSessionResponse,
     AIGenerateOptions,
     AIGenerateResponse,
-    TrackEventResponse,
     DecisionEvent,
     AIRequestEvent,
     AIResponseEvent,
@@ -28,6 +27,12 @@ import {
     SessionSummary,
     BeliefStateEvent,
     SolverStateEvent,
+    RecommendationIssuedEvent,
+    RecommendationActionObservedEvent,
+    ClueLifecycleEvent,
+    JournalStateChangedEvent,
+    DetectiveFollowupEvent,
+    EndGameSurveyEvent,
 } from './types.js';
 import { EventBuffer } from './buffer.js';
 import { MetricsEngine } from './metrics.js';
@@ -40,6 +45,7 @@ export class TrustPrismSDK {
     private debug: boolean;
     private sessionStartedAt: string | null;
     private sessionStartMs: number = 0;
+    private eventSequence: number = 0;
 
     // Buffer & metrics
     private eventBuffer: EventBuffer;
@@ -108,6 +114,32 @@ export class TrustPrismSDK {
     /** CSP solver state tracking (echo chamber study) */
     public solver: {
         snapshot: (event: SolverStateEvent) => BufferedEvent;
+    };
+
+    /** Recommendation tracking (investigative narrowing study) */
+    public recommendations: {
+        issued: (event: RecommendationIssuedEvent) => BufferedEvent;
+        actionObserved: (event: RecommendationActionObservedEvent) => BufferedEvent;
+    };
+
+    /** Clue lifecycle tracking (distinct exposure stages) */
+    public clueLifecycle: {
+        track: (event: ClueLifecycleEvent) => BufferedEvent;
+    };
+
+    /** Journal state change tracking */
+    public journal: {
+        stateChanged: (event: JournalStateChangedEvent) => BufferedEvent;
+    };
+
+    /** Detective follow-up tracking */
+    public detectiveFollowup: {
+        track: (event: DetectiveFollowupEvent) => BufferedEvent;
+    };
+
+    /** End-of-game survey submission */
+    public survey: {
+        submit: (event: EndGameSurveyEvent) => BufferedEvent;
     };
 
     /** Derived metrics */
@@ -204,6 +236,27 @@ export class TrustPrismSDK {
             snapshot: (event) => this.pushEvent('solver_state', event),
         };
 
+        this.recommendations = {
+            issued: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'issued' }),
+            actionObserved: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'action_observed' }),
+        };
+
+        this.clueLifecycle = {
+            track: (event) => this.pushEvent('clue_lifecycle', event),
+        };
+
+        this.journal = {
+            stateChanged: (event) => this.pushEvent('journal', event),
+        };
+
+        this.detectiveFollowup = {
+            track: (event) => this.pushEvent('detective_followup', event),
+        };
+
+        this.survey = {
+            submit: (event) => this.pushEvent('survey', event),
+        };
+
         this.metrics = {
             getSnapshot: () => this.metricsEngine.getSnapshot(),
             getTrustScore: () => this.metricsEngine.getTrustScore(),
@@ -248,6 +301,7 @@ export class TrustPrismSDK {
         this.metricsEngine.reset();
         this.metricsEngine.startSession(this.sessionStartMs);
         this.eventBuffer.start();
+        this.eventSequence = 0;
 
         // Log session_start as the first gameplay event
         this.pushEvent('gameplay', {
@@ -308,28 +362,6 @@ export class TrustPrismSDK {
     }
 
     // ================================================================
-    //  LEGACY EVENT TRACKING (backward compatible)
-    // ================================================================
-
-    /**
-     * Track a game event. Writes to TrustPrism activity logs.
-     * This is the legacy generic tracker — prefer the typed sub-modules.
-     */
-    public async trackEvent(eventType: string, data: Record<string, any> = {}): Promise<TrackEventResponse> {
-        if (!eventType) throw new Error("[TrustPrism] eventType is required");
-        this.requireSession();
-
-        const result = await this.request<TrackEventResponse>("POST", "/api/telemetry/track", {
-            sessionId: this.currentSessionId,
-            eventType,
-            data,
-        });
-
-        this.log(`Event tracked: ${eventType}`, result);
-        return result;
-    }
-
-    // ================================================================
     //  AI PROXY
     // ================================================================
 
@@ -371,7 +403,7 @@ export class TrustPrismSDK {
 
         // Track the AI response
         this.pushEvent('ai_response', {
-            requestId: requestEvent.id,
+            requestId: requestEvent.event_id,
             response: result.response,
             model,
             provider,
@@ -423,10 +455,12 @@ export class TrustPrismSDK {
         this.requireSession();
 
         const sessionTimeMs = Date.now() - this.sessionStartMs;
+        const sequence = ++this.eventSequence;
         const event = this.eventBuffer.push(
             this.currentSessionId!,
             category as any,
             sessionTimeMs,
+            sequence,
             data,
         );
 
@@ -458,16 +492,7 @@ export class TrustPrismSDK {
             let received = 0;
             for (const event of events) {
                 try {
-                    await this.request("POST", "/api/telemetry/track", {
-                        sessionId: event.sessionId,
-                        eventType: `${event.category}`,
-                        data: {
-                            ...event.data,
-                            _eventId: event.id,
-                            _sessionTimeMs: event.sessionTimeMs,
-                            _timestamp: event.timestamp,
-                        },
-                    });
+                    await this.request("POST", "/api/telemetry/track", event);
                     received++;
                 } catch {
                     // Individual event failed — will be retried by buffer

@@ -77,15 +77,18 @@ export class EventBuffer {
         sessionId: string,
         category: EventCategory,
         sessionTimeMs: number,
+        sequence: number,
         data: Record<string, any>
     ): BufferedEvent {
         const event: BufferedEvent = {
-            id: generateId(),
-            sessionId,
-            category,
-            timestamp: new Date().toISOString(),
-            sessionTimeMs,
-            data,
+            event_id: generateId(),
+            session_id: sessionId,
+            event_type: category,
+            occurred_at_utc: new Date().toISOString(),
+            client_elapsed_ms: sessionTimeMs,
+            sequence,
+            schema_version: 'telemetry-1',
+            payload: data,
         };
 
         this.buffer.push(event);

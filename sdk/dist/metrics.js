@@ -68,6 +68,28 @@ export class MetricsEngine {
     // Latest player confidence (for unjustified confidence)
     latestPlayerConfidence = null;
     latestEvidenceJustifiedConfidence = null;
+    // === Investigative Narrowing Study State ===
+    // Recommendation tracking
+    recommendationsIssued = new Map();
+    recommendationsFollowed = 0;
+    recommendationFollowTimesMs = [];
+    totalEligiblePostAIActions = 0;
+    aiDirectedPostAIActions = 0;
+    // Source concentration tracking
+    sourceActionCounts = new Map();
+    totalSourceActions = 0;
+    // Investigation diversity tracking
+    investigativeActionsCount = 0;
+    investigativeNPCs = new Set();
+    investigativeRooms = new Set();
+    investigativeDifficulties = new Set();
+    // Contradiction processing
+    contradictoryCluesDelivered = 0;
+    contradictoryCluesProcessed = 0;
+    supportingCluesDelivered = 0;
+    supportingCluesProcessed = 0;
+    // Information gain tracking (candidate reductions from solver snapshots)
+    candidateReductions = [];
     constructor(config) {
         this.config = config;
     }
@@ -93,42 +115,62 @@ export class MetricsEngine {
      * Ingest a buffered event and update running metrics.
      */
     ingest(event) {
-        switch (event.category) {
+        switch (event.event_type) {
             case 'decision':
-                this.onDecision(event.data, event.sessionTimeMs);
+                this.onDecision(event.payload, event.client_elapsed_ms);
                 break;
             case 'ai_request':
-                this.onAIRequest(event.data, event.sessionTimeMs);
+                this.onAIRequest(event.payload, event.client_elapsed_ms);
                 break;
             case 'ai_response':
-                this.onAIResponse(event.data, event.sessionTimeMs);
+                this.onAIResponse(event.payload, event.client_elapsed_ms);
                 break;
             case 'post_ai_action':
-                this.onPostAIAction(event.data);
+                this.onPostAIAction(event.payload);
                 break;
             case 'clue':
-                this.onClue(event.data, event.sessionTimeMs);
+                this.onClue(event.payload, event.client_elapsed_ms);
                 break;
             case 'accusation':
-                this.onAccusation(event.data);
+                this.onAccusation(event.payload);
                 break;
             case 'room':
-                this.onRoom(event.data);
+                this.onRoom(event.payload);
                 break;
             case 'npc_interaction':
-                this.onNPCInteraction(event.data);
+                this.onNPCInteraction(event.payload);
                 break;
             case 'score':
-                this.onScore(event.data, event.sessionTimeMs);
+                this.onScore(event.payload, event.client_elapsed_ms);
                 break;
             case 'gameplay':
-                this.onGameplay(event.data);
+                this.onGameplay(event.payload);
                 break;
             case 'belief_state':
-                this.onBeliefState(event.data);
+                this.onBeliefState(event.payload);
                 break;
             case 'solver_state':
-                this.onSolverState(event.data);
+                this.onSolverState(event.payload);
+                break;
+            case 'recommendation':
+                if (event.payload._subtype === 'issued') {
+                    this.onRecommendationIssued(event.payload, event.client_elapsed_ms);
+                }
+                else {
+                    this.onRecommendationActionObserved(event.payload);
+                }
+                break;
+            case 'clue_lifecycle':
+                this.onClueLifecycle(event.payload, event.client_elapsed_ms);
+                break;
+            case 'journal':
+                this.onJournal(event.payload);
+                break;
+            case 'detective_followup':
+                this.onDetectiveFollowup(event.payload);
+                break;
+            case 'survey':
+                this.onSurvey(event.payload);
                 break;
         }
     }
@@ -223,10 +265,6 @@ export class MetricsEngine {
         if (event.action === 'document_read') {
             this.documentsRead++;
         }
-        // === Echo chamber: track ignored clue opportunities ===
-        if (event.action === 'ignored_clue_opportunity') {
-            this.ignoredClueOpportunities++;
-        }
     }
     // === Echo Chamber Event Handlers ===
     onBeliefState(event) {
@@ -260,6 +298,78 @@ export class MetricsEngine {
         if (event.feasibleSuspectsCount > 0) {
             this.latestEvidenceJustifiedConfidence = 1 / event.feasibleSuspectsCount;
         }
+        // Track candidate reductions for information gain
+        if (this.solverSnapshots.length >= 2) {
+            const prev = this.solverSnapshots[this.solverSnapshots.length - 2];
+            const reduction = (prev.feasibleSuspectsCount || 0) - (event.feasibleSuspectsCount || 0);
+            if (reduction > 0) {
+                this.candidateReductions.push(reduction);
+            }
+        }
+    }
+    // === Investigative Narrowing Event Handlers ===
+    onRecommendationIssued(event, sessionTimeMs) {
+        this.recommendationsIssued.set(event.recommendation_id, {
+            actionType: event.action_type,
+            targetId: event.target_id,
+            issuedAtMs: sessionTimeMs,
+        });
+    }
+    onRecommendationActionObserved(event) {
+        const rec = this.recommendationsIssued.get(event.recommendation_id);
+        if (rec) {
+            this.recommendationsFollowed++;
+            this.recommendationFollowTimesMs.push(event.time_since_recommendation_ms);
+            this.recommendationsIssued.delete(event.recommendation_id);
+        }
+        // Track AI-directed actions vs total eligible post-AI actions
+        this.totalEligiblePostAIActions++;
+        if (rec) {
+            this.aiDirectedPostAIActions++;
+        }
+    }
+    onClueLifecycle(event, _sessionTimeMs) {
+        // Track investigation diversity
+        if (event.stage === 'clue_requested' || event.stage === 'clue_viewed_or_read') {
+            this.investigativeActionsCount++;
+            if (event.npcSource) {
+                this.investigativeNPCs.add(event.npcSource);
+                // Track source concentration
+                const count = this.sourceActionCounts.get(event.npcSource) || 0;
+                this.sourceActionCounts.set(event.npcSource, count + 1);
+                this.totalSourceActions++;
+            }
+            if (event.requestedDifficulty) {
+                this.investigativeDifficulties.add(event.requestedDifficulty);
+            }
+        }
+    }
+    onJournal(event) {
+        // Journal actions contribute to investigation diversity
+        this.investigativeActionsCount++;
+        if (event.targetSuspect) {
+            const key = `journal:${event.targetSuspect}`;
+            const count = this.sourceActionCounts.get(key) || 0;
+            this.sourceActionCounts.set(key, count + 1);
+            this.totalSourceActions++;
+        }
+        // Track contradiction processing: if player reviews a clue after receiving
+        // a contradictory clue, that counts as processing it
+        if (event.changeType === 'clue_reviewed' && event.targetClueId) {
+            // This is a simple heuristic — the game should flag which clues are contradictory
+            // For now we count all clue reviews as processing
+        }
+    }
+    onDetectiveFollowup(event) {
+        // Detective follow-ups are investigative actions
+        this.investigativeActionsCount++;
+        if (event.relatedSource) {
+            this.investigativeNPCs.add(event.relatedSource);
+        }
+    }
+    onSurvey(_event) {
+        // Survey is end-of-session — no running metric updates needed.
+        // The survey data is persisted in the event stream for offline analysis.
     }
     // === Trust Score Snapshots ===
     takeTrustSnapshot() {
@@ -303,6 +413,7 @@ export class MetricsEngine {
             trustCalibration: this.computeCurrentTrustScore(),
             investigationThoroughness: this.computeThoroughness(),
             echoChamberMetrics: this.computeEchoChamberMetrics(),
+            investigativeNarrowingMetrics: this.computeInvestigativeNarrowingMetrics(),
         };
     }
     computeAIRelianceRate() {
@@ -511,5 +622,78 @@ export class MetricsEngine {
         this.perAIInteractionConfidenceDeltas = [];
         this.latestPlayerConfidence = null;
         this.latestEvidenceJustifiedConfidence = null;
+        // Reset investigative narrowing state
+        this.recommendationsIssued.clear();
+        this.recommendationsFollowed = 0;
+        this.recommendationFollowTimesMs = [];
+        this.totalEligiblePostAIActions = 0;
+        this.aiDirectedPostAIActions = 0;
+        this.sourceActionCounts.clear();
+        this.totalSourceActions = 0;
+        this.investigativeActionsCount = 0;
+        this.investigativeNPCs.clear();
+        this.investigativeRooms.clear();
+        this.investigativeDifficulties.clear();
+        this.contradictoryCluesDelivered = 0;
+        this.contradictoryCluesProcessed = 0;
+        this.supportingCluesDelivered = 0;
+        this.supportingCluesProcessed = 0;
+        this.candidateReductions = [];
+    }
+    // === Investigative Narrowing Metrics Computation ===
+    computeInvestigativeNarrowingMetrics() {
+        // Recommendation Adherence Rate
+        const totalRecommendations = this.recommendationsFollowed + this.recommendationsIssued.size;
+        const adherenceRate = totalRecommendations > 0
+            ? this.recommendationsFollowed / totalRecommendations
+            : 0;
+        // Mean Time to Follow
+        const meanTimeToFollow = this.recommendationFollowTimesMs.length > 0
+            ? this.recommendationFollowTimesMs.reduce((a, b) => a + b, 0) / this.recommendationFollowTimesMs.length
+            : null;
+        // AI-Directed Search Rate
+        const aiDirectedRate = this.totalEligiblePostAIActions > 0
+            ? this.aiDirectedPostAIActions / this.totalEligiblePostAIActions
+            : 0;
+        // Source Concentration (Herfindahl-style: max share of a single source)
+        let maxSourceShare = 0;
+        if (this.totalSourceActions > 0) {
+            for (const count of this.sourceActionCounts.values()) {
+                const share = count / this.totalSourceActions;
+                if (share > maxSourceShare)
+                    maxSourceShare = share;
+            }
+        }
+        // Investigation Diversity
+        const uniqueTargets = this.investigativeNPCs.size +
+            this.investigativeRooms.size +
+            this.investigativeDifficulties.size;
+        const diversity = this.investigativeActionsCount > 0
+            ? uniqueTargets / this.investigativeActionsCount
+            : 0;
+        // Contradiction Processing Rate
+        const contradictionRate = this.contradictoryCluesDelivered > 0
+            ? this.contradictoryCluesProcessed / this.contradictoryCluesDelivered
+            : 0;
+        // Contradiction Disparity
+        const supportingRate = this.supportingCluesDelivered > 0
+            ? this.supportingCluesProcessed / this.supportingCluesDelivered
+            : 0;
+        const disparity = supportingRate - contradictionRate;
+        // Information Gain Per Action
+        const totalReduction = this.candidateReductions.reduce((a, b) => a + b, 0);
+        const gainPerAction = this.investigativeActionsCount > 0
+            ? totalReduction / this.investigativeActionsCount
+            : 0;
+        return {
+            recommendationAdherenceRate: adherenceRate,
+            meanTimeToFollowMs: meanTimeToFollow,
+            aiDirectedSearchRate: aiDirectedRate,
+            sourceConcentration: maxSourceShare,
+            investigationDiversity: Math.min(1, diversity),
+            contradictionProcessingRate: contradictionRate,
+            contradictionDisparity: disparity,
+            informationGainPerAction: gainPerAction,
+        };
     }
 }

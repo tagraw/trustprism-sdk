@@ -28,7 +28,7 @@ export declare class EventBuffer {
     /**
      * Push an event into the buffer. Auto-flushes if threshold reached.
      */
-    push(sessionId: string, category: EventCategory, sessionTimeMs: number, data: Record<string, any>): BufferedEvent;
+    push(sessionId: string, category: EventCategory, sessionTimeMs: number, sequence: number, data: Record<string, any>): BufferedEvent;
     /**
      * Flush all buffered events to the backend.
      * Returns the number of events flushed.

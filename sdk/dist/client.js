@@ -11,6 +11,7 @@ export class TrustPrismSDK {
     debug;
     sessionStartedAt;
     sessionStartMs = 0;
+    eventSequence = 0;
     // Buffer & metrics
     eventBuffer;
     metricsEngine;
@@ -39,6 +40,16 @@ export class TrustPrismSDK {
     beliefState;
     /** CSP solver state tracking (echo chamber study) */
     solver;
+    /** Recommendation tracking (investigative narrowing study) */
+    recommendations;
+    /** Clue lifecycle tracking (distinct exposure stages) */
+    clueLifecycle;
+    /** Journal state change tracking */
+    journal;
+    /** Detective follow-up tracking */
+    detectiveFollowup;
+    /** End-of-game survey submission */
+    survey;
     /** Derived metrics */
     metrics;
     /** Data export */
@@ -109,6 +120,22 @@ export class TrustPrismSDK {
         this.solver = {
             snapshot: (event) => this.pushEvent('solver_state', event),
         };
+        this.recommendations = {
+            issued: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'issued' }),
+            actionObserved: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'action_observed' }),
+        };
+        this.clueLifecycle = {
+            track: (event) => this.pushEvent('clue_lifecycle', event),
+        };
+        this.journal = {
+            stateChanged: (event) => this.pushEvent('journal', event),
+        };
+        this.detectiveFollowup = {
+            track: (event) => this.pushEvent('detective_followup', event),
+        };
+        this.survey = {
+            submit: (event) => this.pushEvent('survey', event),
+        };
         this.metrics = {
             getSnapshot: () => this.metricsEngine.getSnapshot(),
             getTrustScore: () => this.metricsEngine.getTrustScore(),
@@ -150,6 +177,7 @@ export class TrustPrismSDK {
         this.metricsEngine.reset();
         this.metricsEngine.startSession(this.sessionStartMs);
         this.eventBuffer.start();
+        this.eventSequence = 0;
         // Log session_start as the first gameplay event
         this.pushEvent('gameplay', {
             action: 'session_start',
@@ -200,25 +228,6 @@ export class TrustPrismSDK {
         return data;
     }
     // ================================================================
-    //  LEGACY EVENT TRACKING (backward compatible)
-    // ================================================================
-    /**
-     * Track a game event. Writes to TrustPrism activity logs.
-     * This is the legacy generic tracker — prefer the typed sub-modules.
-     */
-    async trackEvent(eventType, data = {}) {
-        if (!eventType)
-            throw new Error("[TrustPrism] eventType is required");
-        this.requireSession();
-        const result = await this.request("POST", "/api/telemetry/track", {
-            sessionId: this.currentSessionId,
-            eventType,
-            data,
-        });
-        this.log(`Event tracked: ${eventType}`, result);
-        return result;
-    }
-    // ================================================================
     //  AI PROXY
     // ================================================================
     /**
@@ -248,7 +257,7 @@ export class TrustPrismSDK {
         });
         // Track the AI response
         this.pushEvent('ai_response', {
-            requestId: requestEvent.id,
+            requestId: requestEvent.event_id,
             response: result.response,
             model,
             provider,
@@ -290,7 +299,8 @@ export class TrustPrismSDK {
     pushEvent(category, data) {
         this.requireSession();
         const sessionTimeMs = Date.now() - this.sessionStartMs;
-        const event = this.eventBuffer.push(this.currentSessionId, category, sessionTimeMs, data);
+        const sequence = ++this.eventSequence;
+        const event = this.eventBuffer.push(this.currentSessionId, category, sessionTimeMs, sequence, data);
         // Feed to metrics engine for derived computation
         this.metricsEngine.ingest(event);
         return event;
@@ -316,16 +326,7 @@ export class TrustPrismSDK {
             let received = 0;
             for (const event of events) {
                 try {
-                    await this.request("POST", "/api/telemetry/track", {
-                        sessionId: event.sessionId,
-                        eventType: `${event.category}`,
-                        data: {
-                            ...event.data,
-                            _eventId: event.id,
-                            _sessionTimeMs: event.sessionTimeMs,
-                            _timestamp: event.timestamp,
-                        },
-                    });
+                    await this.request("POST", "/api/telemetry/track", event);
                     received++;
                 }
                 catch {
