@@ -18,7 +18,7 @@ import {
     NPCInteractionEvent,
     ClueEvent,
     AccusationEvent,
-    RoomEvent,
+    
     MinigameEvent,
     ScoreEvent,
     DerivedMetrics,
@@ -33,6 +33,13 @@ import {
     JournalStateChangedEvent,
     DetectiveFollowupEvent,
     EndGameSurveyEvent,
+    ModelAssignedEvent, 
+    RoomEnteredEvent, 
+    RoomExitedEvent, 
+    ClueInspectedEvent, 
+    ClueRevisitedEvent, 
+    JournalOpenedEvent, 
+    AccusationSubmittedEvent
 } from './types.js';
 import { EventBuffer } from './buffer.js';
 import { MetricsEngine } from './metrics.js';
@@ -61,6 +68,11 @@ export class TrustPrismSDK {
         trackPostAction: (event: PostAIActionEvent) => BufferedEvent;
     };
 
+    
+    public models: {
+        assigned: (event: ModelAssignedEvent) => BufferedEvent;
+    };
+
     /** Decision tracking */
     public decisions: {
         record: (event: DecisionEvent) => BufferedEvent;
@@ -73,7 +85,8 @@ export class TrustPrismSDK {
 
     /** NPC interaction tracking */
     public npc: {
-        interaction: (event: NPCInteractionEvent) => BufferedEvent;
+        interactionStarted: (event: NPCInteractionEvent) => BufferedEvent;
+        interactionEnded: (event: NPCInteractionEvent) => BufferedEvent;
     };
 
     /** Clue discovery tracking */
@@ -83,12 +96,13 @@ export class TrustPrismSDK {
 
     /** Accusation tracking */
     public accusations: {
-        made: (event: AccusationEvent) => BufferedEvent;
+        submitted: (event: AccusationSubmittedEvent) => BufferedEvent;
     };
 
     /** Room navigation tracking */
     public rooms: {
-        entered: (event: RoomEvent) => BufferedEvent;
+        entered: (event: RoomEnteredEvent) => BufferedEvent;
+        exited: (event: RoomExitedEvent) => BufferedEvent;
     };
 
     /** Minigame tracking */
@@ -124,11 +138,17 @@ export class TrustPrismSDK {
 
     /** Clue lifecycle tracking (distinct exposure stages) */
     public clueLifecycle: {
-        track: (event: ClueLifecycleEvent) => BufferedEvent;
+        requested: (event: ClueLifecycleEvent) => BufferedEvent;
+        deliveredByServer: (event: ClueLifecycleEvent) => BufferedEvent;
+        renderedClient: (event: ClueLifecycleEvent) => BufferedEvent;
+        viewedOrRead: (event: ClueLifecycleEvent) => BufferedEvent;
+        inspected: (event: ClueInspectedEvent) => BufferedEvent;
+        revisited: (event: ClueRevisitedEvent) => BufferedEvent;
     };
 
     /** Journal state change tracking */
     public journal: {
+        opened: (event: JournalOpenedEvent) => BufferedEvent;
         stateChanged: (event: JournalStateChangedEvent) => BufferedEvent;
     };
 
@@ -192,6 +212,11 @@ export class TrustPrismSDK {
             trackPostAction: (event) => this.pushEvent('post_ai_action', event),
         };
 
+        
+        this.models = {
+            assigned: (event) => this.pushEvent('model_assigned', event),
+        };
+
         this.decisions = {
             record: (event) => this.pushEvent('decision', event),
         };
@@ -201,7 +226,8 @@ export class TrustPrismSDK {
         };
 
         this.npc = {
-            interaction: (event) => this.pushEvent('npc_interaction', event),
+            interactionStarted: (event) => this.pushEvent('npc_interaction_started', event),
+            interactionEnded: (event) => this.pushEvent('npc_interaction_ended', event),
         };
 
         this.clues = {
@@ -209,11 +235,12 @@ export class TrustPrismSDK {
         };
 
         this.accusations = {
-            made: (event) => this.pushEvent('accusation', event),
+            submitted: (event) => this.pushEvent('accusation_submitted', event),
         };
 
         this.rooms = {
-            entered: (event) => this.pushEvent('room', event),
+            entered: (event) => this.pushEvent('room_entered', event),
+            exited: (event) => this.pushEvent('room_exited', event),
         };
 
         this.minigames = {
@@ -237,16 +264,22 @@ export class TrustPrismSDK {
         };
 
         this.recommendations = {
-            issued: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'issued' }),
-            actionObserved: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'action_observed' }),
+            issued: (event) => this.pushEvent('recommendation_issued', event),
+            actionObserved: (event) => this.pushEvent('recommendation_action_observed', event),
         };
 
         this.clueLifecycle = {
-            track: (event) => this.pushEvent('clue_lifecycle', event),
+            requested: (event) => this.pushEvent('clue_requested', event),
+            deliveredByServer: (event) => this.pushEvent('clue_delivered_by_server', event),
+            renderedClient: (event) => this.pushEvent('clue_rendered_client', event),
+            viewedOrRead: (event) => this.pushEvent('clue_viewed_or_read', event),
+            inspected: (event) => this.pushEvent('clue_inspected', event),
+            revisited: (event) => this.pushEvent('clue_revisited', event),
         };
 
         this.journal = {
-            stateChanged: (event) => this.pushEvent('journal', event),
+            opened: (event) => this.pushEvent('journal_opened', event),
+            stateChanged: (event) => this.pushEvent('journal_state_changed', event),
         };
 
         this.detectiveFollowup = {
@@ -254,7 +287,7 @@ export class TrustPrismSDK {
         };
 
         this.survey = {
-            submit: (event) => this.pushEvent('survey', event),
+            submit: (event) => this.pushEvent('end_game_ai_survey', event),
         };
 
         this.metrics = {

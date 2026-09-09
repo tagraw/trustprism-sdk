@@ -160,16 +160,31 @@ export class MetricsEngine {
                     this.onRecommendationActionObserved(event.payload);
                 }
                 break;
+            case 'recommendation_issued':
+                this.onRecommendationIssued(event.payload, event.client_elapsed_ms);
+                break;
+            case 'recommendation_action_observed':
+                this.onRecommendationActionObserved(event.payload);
+                break;
             case 'clue_lifecycle':
                 this.onClueLifecycle(event.payload, event.client_elapsed_ms);
                 break;
+            case 'clue_requested':
+            case 'clue_delivered_by_server':
+            case 'clue_rendered_client':
+            case 'clue_viewed_or_read':
+                // Synthesize a clue lifecycle event for the handler
+                this.onClueLifecycle({ ...event.payload, stage: event.event_type }, event.client_elapsed_ms);
+                break;
             case 'journal':
+            case 'journal_state_changed':
                 this.onJournal(event.payload);
                 break;
             case 'detective_followup':
                 this.onDetectiveFollowup(event.payload);
                 break;
             case 'survey':
+            case 'end_game_ai_survey':
                 this.onSurvey(event.payload);
                 break;
         }
@@ -319,7 +334,7 @@ export class MetricsEngine {
         const rec = this.recommendationsIssued.get(event.recommendation_id);
         if (rec) {
             this.recommendationsFollowed++;
-            this.recommendationFollowTimesMs.push(event.time_since_recommendation_ms);
+            this.recommendationFollowTimesMs.push(event.time_since_recommendation_seconds * 1000);
             this.recommendationsIssued.delete(event.recommendation_id);
         }
         // Track AI-directed actions vs total eligible post-AI actions

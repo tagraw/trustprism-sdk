@@ -419,7 +419,7 @@ export class MetricsEngine {
         const rec = this.recommendationsIssued.get(event.recommendation_id);
         if (rec) {
             this.recommendationsFollowed++;
-            this.recommendationFollowTimesMs.push(event.time_since_recommendation_ms);
+            this.recommendationFollowTimesMs.push(event.time_since_recommendation_seconds * 1000);
             this.recommendationsIssued.delete(event.recommendation_id);
         }
 

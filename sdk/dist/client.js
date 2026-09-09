@@ -18,6 +18,7 @@ export class TrustPrismSDK {
     // === Public Sub-modules ===
     /** AI proxy and tracking */
     ai;
+    models;
     /** Decision tracking */
     decisions;
     /** Gameplay activity log */
@@ -87,6 +88,9 @@ export class TrustPrismSDK {
             trackResponse: (event) => this.pushEvent('ai_response', event),
             trackPostAction: (event) => this.pushEvent('post_ai_action', event),
         };
+        this.models = {
+            assigned: (event) => this.pushEvent('model_assigned', event),
+        };
         this.decisions = {
             record: (event) => this.pushEvent('decision', event),
         };
@@ -94,16 +98,18 @@ export class TrustPrismSDK {
             log: (event) => this.pushEvent('gameplay', event),
         };
         this.npc = {
-            interaction: (event) => this.pushEvent('npc_interaction', event),
+            interactionStarted: (event) => this.pushEvent('npc_interaction_started', event),
+            interactionEnded: (event) => this.pushEvent('npc_interaction_ended', event),
         };
         this.clues = {
             discovered: (event) => this.pushEvent('clue', event),
         };
         this.accusations = {
-            made: (event) => this.pushEvent('accusation', event),
+            submitted: (event) => this.pushEvent('accusation_submitted', event),
         };
         this.rooms = {
-            entered: (event) => this.pushEvent('room', event),
+            entered: (event) => this.pushEvent('room_entered', event),
+            exited: (event) => this.pushEvent('room_exited', event),
         };
         this.minigames = {
             completed: (event) => this.pushEvent('minigame', event),
@@ -121,20 +127,26 @@ export class TrustPrismSDK {
             snapshot: (event) => this.pushEvent('solver_state', event),
         };
         this.recommendations = {
-            issued: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'issued' }),
-            actionObserved: (event) => this.pushEvent('recommendation', { ...event, _subtype: 'action_observed' }),
+            issued: (event) => this.pushEvent('recommendation_issued', event),
+            actionObserved: (event) => this.pushEvent('recommendation_action_observed', event),
         };
         this.clueLifecycle = {
-            track: (event) => this.pushEvent('clue_lifecycle', event),
+            requested: (event) => this.pushEvent('clue_requested', event),
+            deliveredByServer: (event) => this.pushEvent('clue_delivered_by_server', event),
+            renderedClient: (event) => this.pushEvent('clue_rendered_client', event),
+            viewedOrRead: (event) => this.pushEvent('clue_viewed_or_read', event),
+            inspected: (event) => this.pushEvent('clue_inspected', event),
+            revisited: (event) => this.pushEvent('clue_revisited', event),
         };
         this.journal = {
-            stateChanged: (event) => this.pushEvent('journal', event),
+            opened: (event) => this.pushEvent('journal_opened', event),
+            stateChanged: (event) => this.pushEvent('journal_state_changed', event),
         };
         this.detectiveFollowup = {
             track: (event) => this.pushEvent('detective_followup', event),
         };
         this.survey = {
-            submit: (event) => this.pushEvent('survey', event),
+            submit: (event) => this.pushEvent('end_game_ai_survey', event),
         };
         this.metrics = {
             getSnapshot: () => this.metricsEngine.getSnapshot(),

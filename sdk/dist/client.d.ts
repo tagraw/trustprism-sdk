@@ -1,4 +1,4 @@
-import { TrustPrismConfig, StartSessionOptions, StartSessionResponse, EndSessionOptions, EndSessionResponse, AIGenerateOptions, AIGenerateResponse, DecisionEvent, AIRequestEvent, AIResponseEvent, PostAIActionEvent, GameplayEvent, NPCInteractionEvent, ClueEvent, AccusationEvent, RoomEvent, MinigameEvent, ScoreEvent, DerivedMetrics, BufferedEvent, SessionSummary, BeliefStateEvent, SolverStateEvent, RecommendationIssuedEvent, RecommendationActionObservedEvent, ClueLifecycleEvent, JournalStateChangedEvent, DetectiveFollowupEvent, EndGameSurveyEvent } from './types.js';
+import { TrustPrismConfig, StartSessionOptions, StartSessionResponse, EndSessionOptions, EndSessionResponse, AIGenerateOptions, AIGenerateResponse, DecisionEvent, AIRequestEvent, AIResponseEvent, PostAIActionEvent, GameplayEvent, NPCInteractionEvent, ClueEvent, MinigameEvent, ScoreEvent, DerivedMetrics, BufferedEvent, SessionSummary, BeliefStateEvent, SolverStateEvent, RecommendationIssuedEvent, RecommendationActionObservedEvent, ClueLifecycleEvent, JournalStateChangedEvent, DetectiveFollowupEvent, EndGameSurveyEvent, ModelAssignedEvent, RoomEnteredEvent, RoomExitedEvent, ClueInspectedEvent, ClueRevisitedEvent, JournalOpenedEvent, AccusationSubmittedEvent } from './types.js';
 export declare class TrustPrismSDK {
     private apiKey;
     private baseUrl;
@@ -17,6 +17,9 @@ export declare class TrustPrismSDK {
         trackResponse: (event: AIResponseEvent) => BufferedEvent;
         trackPostAction: (event: PostAIActionEvent) => BufferedEvent;
     };
+    models: {
+        assigned: (event: ModelAssignedEvent) => BufferedEvent;
+    };
     /** Decision tracking */
     decisions: {
         record: (event: DecisionEvent) => BufferedEvent;
@@ -27,7 +30,8 @@ export declare class TrustPrismSDK {
     };
     /** NPC interaction tracking */
     npc: {
-        interaction: (event: NPCInteractionEvent) => BufferedEvent;
+        interactionStarted: (event: NPCInteractionEvent) => BufferedEvent;
+        interactionEnded: (event: NPCInteractionEvent) => BufferedEvent;
     };
     /** Clue discovery tracking */
     clues: {
@@ -35,11 +39,12 @@ export declare class TrustPrismSDK {
     };
     /** Accusation tracking */
     accusations: {
-        made: (event: AccusationEvent) => BufferedEvent;
+        submitted: (event: AccusationSubmittedEvent) => BufferedEvent;
     };
     /** Room navigation tracking */
     rooms: {
-        entered: (event: RoomEvent) => BufferedEvent;
+        entered: (event: RoomEnteredEvent) => BufferedEvent;
+        exited: (event: RoomExitedEvent) => BufferedEvent;
     };
     /** Minigame tracking */
     minigames: {
@@ -68,10 +73,16 @@ export declare class TrustPrismSDK {
     };
     /** Clue lifecycle tracking (distinct exposure stages) */
     clueLifecycle: {
-        track: (event: ClueLifecycleEvent) => BufferedEvent;
+        requested: (event: ClueLifecycleEvent) => BufferedEvent;
+        deliveredByServer: (event: ClueLifecycleEvent) => BufferedEvent;
+        renderedClient: (event: ClueLifecycleEvent) => BufferedEvent;
+        viewedOrRead: (event: ClueLifecycleEvent) => BufferedEvent;
+        inspected: (event: ClueInspectedEvent) => BufferedEvent;
+        revisited: (event: ClueRevisitedEvent) => BufferedEvent;
     };
     /** Journal state change tracking */
     journal: {
+        opened: (event: JournalOpenedEvent) => BufferedEvent;
         stateChanged: (event: JournalStateChangedEvent) => BufferedEvent;
     };
     /** Detective follow-up tracking */

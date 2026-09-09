@@ -91,6 +91,16 @@ export interface TrackEventResponse {
     trackedAt: string;
 }
 
+
+// === Model Assignment ===
+
+export interface ModelAssignedEvent {
+    model_id: 'llm_a' | 'llm_b' | 'random_advice';
+    condition: string;
+    assignment_method: string;
+    assignment_version: string;
+}
+
 // === Decision Events ===
 
 export type DecisionType =
@@ -132,7 +142,7 @@ export type AIRequestType =
     | 'hint_request'
     | 'custom';
 
-export interface AIRequestEvent {
+export interface AIRequestEvent extends DurationFields {
     /** Type of AI request */
     requestType: AIRequestType;
     /** The prompt/question sent */
@@ -151,7 +161,7 @@ export interface AIRequestEvent {
     playerBeliefAtTime?: { suspect: string; confidence: number };
 }
 
-export interface AIResponseEvent {
+export interface AIResponseEvent extends DurationFields {
     /** Links back to the request */
     requestId: string;
     /** The AI response text */
@@ -269,7 +279,7 @@ export type NPCInteractionType =
     | 'dialogue_advance'
     | 'suspicion_toggled';
 
-export interface NPCInteractionEvent {
+export interface NPCInteractionEvent extends DurationFields {
     /** Name of the NPC */
     npcName: string;
     /** Type of interaction */
@@ -296,7 +306,7 @@ export type ClueSource =
     | 'examination'
     | 'custom';
 
-export interface ClueEvent {
+export interface ClueEvent extends DurationFields {
     /** Name of the clue */
     clueName: string;
     /** Description of the clue */
@@ -335,7 +345,7 @@ export interface ClueEvent {
 
 // === Accusation Events ===
 
-export interface AccusationEvent {
+export interface AccusationEvent extends DurationFields {
     /** Accused suspect name */
     suspect: string;
     /** Weapon selected (if applicable) */
@@ -364,7 +374,7 @@ export interface AccusationEvent {
 
 // === Room/Navigation Events ===
 
-export interface RoomEvent {
+export interface RoomEvent extends DurationFields {
     /** Room the participant came from */
     fromRoom?: string;
     /** Room the participant entered */
@@ -511,25 +521,26 @@ export type RecommendationActionType =
     | 'inspect_clue';
 
 /** Server-normalized detective recommendation — fires when the AI returns an actionable suggestion */
-export interface RecommendationIssuedEvent {
+export interface RecommendationIssuedEvent extends DurationFields {
     recommendation_id: string;
     interaction_id: string;
-    condition: 'directive' | 'neutral';
+    model_id: string;
+    condition: string;
     action_type: RecommendationActionType;
     target_id: string;
     certainty_condition: 'high' | 'medium' | 'low';
     action_available: boolean;
-    expires_at_utc?: string;
-    normalization_version: string;
+    expires_at?: string;
+    normalization_version?: string;
 }
 
 /** Fires when the player performs an action that may satisfy an active recommendation */
-export interface RecommendationActionObservedEvent {
+export interface RecommendationActionObservedEvent extends DurationFields {
     recommendation_id: string;
     action_type: RecommendationActionType;
     target_id: string;
     action_was_previously_completed: boolean;
-    time_since_recommendation_ms: number;
+    time_since_recommendation_seconds: number;
 }
 
 // === Clue Lifecycle Events ===
@@ -604,15 +615,16 @@ export type TerminalReason =
 export type SurveyResponse = 'yes' | 'no' | 'unsure';
 
 /** Two-question post-game survey — shown once after the terminal reason is established */
-export interface EndGameSurveyEvent {
+export interface EndGameSurveyEvent extends DurationFields {
     /** Why the session ended */
-    terminalReason: TerminalReason;
+    terminal_reason: TerminalReason;
     /** Whether the survey was actually submitted */
-    surveyStatus: 'submitted' | 'not_submitted';
+    survey_status: 'submitted' | 'not_submitted';
+    model_id: string;
     /** Q1: Did you trust the AI detective's guidance during the investigation? */
-    trustedAi?: SurveyResponse;
+    trusted_system?: SurveyResponse;
     /** Q2: Did you think the AI detective was correct about what you should do next? */
-    believedAiCorrect?: SurveyResponse;
+    believed_system_correct?: SurveyResponse;
 }
 
 // === Duration Fields ===
@@ -731,6 +743,32 @@ export interface DerivedMetrics {
     investigativeNarrowingMetrics: InvestigativeNarrowingMetrics;
 }
 
+
+export interface RoomEnteredEvent extends DurationFields {
+    toRoom: string;
+    fromRoom?: string;
+    timeSpentMs?: number;
+    firstVisit?: boolean;
+}
+
+export interface RoomExitedEvent extends DurationFields {
+    room: string;
+}
+
+export interface ClueInspectedEvent extends DurationFields {
+    clueId: string;
+}
+
+export interface ClueRevisitedEvent extends DurationFields {
+    clueId: string;
+}
+
+export interface JournalOpenedEvent extends DurationFields {
+    openedAtMs?: number;
+}
+
+export interface AccusationSubmittedEvent extends AccusationEvent {}
+
 // === Internal: Buffered Event Envelope ===
 
 export type EventCategory =
@@ -770,7 +808,8 @@ export type EventCategory =
     | 'recommendation_action_observed'
     | 'accusation_submitted'
     | 'game_completed'
-    | 'end_game_ai_survey';
+    | 'end_game_ai_survey'
+    | 'model_assigned';
 
 export interface BufferedEvent {
     /** Unique ID for the event */

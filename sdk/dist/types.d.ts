@@ -70,6 +70,12 @@ export interface TrackEventResponse {
     eventId: string;
     trackedAt: string;
 }
+export interface ModelAssignedEvent {
+    model_id: 'llm_a' | 'llm_b' | 'random_advice';
+    condition: string;
+    assignment_method: string;
+    assignment_version: string;
+}
 export type DecisionType = 'accusation_select_suspect' | 'accusation_select_weapon' | 'accusation_confirm' | 'suspicion_toggle' | 'dialogue_choice' | 'exploration_choice' | 'minigame_action' | 'journal_action' | 'helper_query' | 'belief_checkpoint' | 'custom';
 export interface DecisionEvent {
     /** What kind of decision this is */
@@ -88,7 +94,7 @@ export interface DecisionEvent {
     aiRequestId?: string;
 }
 export type AIRequestType = 'clue_request' | 'helper_chat' | 'npc_dialogue' | 'hint_request' | 'custom';
-export interface AIRequestEvent {
+export interface AIRequestEvent extends DurationFields {
     /** Type of AI request */
     requestType: AIRequestType;
     /** The prompt/question sent */
@@ -109,7 +115,7 @@ export interface AIRequestEvent {
         confidence: number;
     };
 }
-export interface AIResponseEvent {
+export interface AIResponseEvent extends DurationFields {
     /** Links back to the request */
     requestId: string;
     /** The AI response text */
@@ -191,7 +197,7 @@ export interface GameplayEvent {
     details?: Record<string, any>;
 }
 export type NPCInteractionType = 'dialogue_start' | 'dialogue_end' | 'dialogue_advance' | 'suspicion_toggled';
-export interface NPCInteractionEvent {
+export interface NPCInteractionEvent extends DurationFields {
     /** Name of the NPC */
     npcName: string;
     /** Type of interaction */
@@ -208,7 +214,7 @@ export interface NPCInteractionEvent {
     interactionCount?: number;
 }
 export type ClueSource = 'pickup' | 'document' | 'npc_clue' | 'container' | 'examination' | 'custom';
-export interface ClueEvent {
+export interface ClueEvent extends DurationFields {
     /** Name of the clue */
     clueName: string;
     /** Description of the clue */
@@ -244,7 +250,7 @@ export interface ClueEvent {
     /** Strength of contradiction if this clue contradicts the player's theory */
     contradictionStrength?: 'strong' | 'moderate' | 'weak' | null;
 }
-export interface AccusationEvent {
+export interface AccusationEvent extends DurationFields {
     /** Accused suspect name */
     suspect: string;
     /** Weapon selected (if applicable) */
@@ -270,7 +276,7 @@ export interface AccusationEvent {
     /** Whether the accused matches the player's belief before their last AI interaction */
     matchedPreAIBelief?: boolean;
 }
-export interface RoomEvent {
+export interface RoomEvent extends DurationFields {
     /** Room the participant came from */
     fromRoom?: string;
     /** Room the participant entered */
@@ -385,24 +391,25 @@ export interface CustomEvent {
 /** Actions the game can observe for recommendation adherence */
 export type RecommendationActionType = 'enter_room' | 'interact_npc' | 'request_clue_difficulty' | 'revisit_source' | 'open_journal' | 'change_journal_state' | 'inspect_clue';
 /** Server-normalized detective recommendation — fires when the AI returns an actionable suggestion */
-export interface RecommendationIssuedEvent {
+export interface RecommendationIssuedEvent extends DurationFields {
     recommendation_id: string;
     interaction_id: string;
-    condition: 'directive' | 'neutral';
+    model_id: string;
+    condition: string;
     action_type: RecommendationActionType;
     target_id: string;
     certainty_condition: 'high' | 'medium' | 'low';
     action_available: boolean;
-    expires_at_utc?: string;
-    normalization_version: string;
+    expires_at?: string;
+    normalization_version?: string;
 }
 /** Fires when the player performs an action that may satisfy an active recommendation */
-export interface RecommendationActionObservedEvent {
+export interface RecommendationActionObservedEvent extends DurationFields {
     recommendation_id: string;
     action_type: RecommendationActionType;
     target_id: string;
     action_was_previously_completed: boolean;
-    time_since_recommendation_ms: number;
+    time_since_recommendation_seconds: number;
 }
 /** Distinct stages of clue exposure — a server response does not prove client receipt */
 export type ClueLifecycleStage = 'clue_requested' | 'clue_delivered_by_server' | 'clue_rendered_client' | 'clue_viewed_or_read';
@@ -454,15 +461,16 @@ export type TerminalReason = 'correct_accusation' | 'final_incorrect_accusation'
 /** Three-valued survey response */
 export type SurveyResponse = 'yes' | 'no' | 'unsure';
 /** Two-question post-game survey — shown once after the terminal reason is established */
-export interface EndGameSurveyEvent {
+export interface EndGameSurveyEvent extends DurationFields {
     /** Why the session ended */
-    terminalReason: TerminalReason;
+    terminal_reason: TerminalReason;
     /** Whether the survey was actually submitted */
-    surveyStatus: 'submitted' | 'not_submitted';
+    survey_status: 'submitted' | 'not_submitted';
+    model_id: string;
     /** Q1: Did you trust the AI detective's guidance during the investigation? */
-    trustedAi?: SurveyResponse;
+    trusted_system?: SurveyResponse;
     /** Q2: Did you think the AI detective was correct about what you should do next? */
-    believedAiCorrect?: SurveyResponse;
+    believed_system_correct?: SurveyResponse;
 }
 /** Mixin for events that span a time period (AI exchanges, NPC dialogue, room visits, etc.) */
 export interface DurationFields {
@@ -566,7 +574,27 @@ export interface DerivedMetrics {
     /** Investigative narrowing research metrics */
     investigativeNarrowingMetrics: InvestigativeNarrowingMetrics;
 }
-export type EventCategory = 'decision' | 'ai_request' | 'ai_response' | 'post_ai_action' | 'gameplay' | 'npc_interaction' | 'clue' | 'accusation' | 'room' | 'minigame' | 'score' | 'belief_state' | 'solver_state' | 'recommendation' | 'clue_lifecycle' | 'journal' | 'detective_followup' | 'survey' | 'custom' | 'game_started' | 'room_entered' | 'room_exited' | 'npc_interaction_started' | 'npc_interaction_ended' | 'clue_requested' | 'clue_delivered_by_server' | 'clue_rendered_client' | 'clue_viewed_or_read' | 'clue_inspected' | 'clue_revisited' | 'journal_opened' | 'journal_state_changed' | 'recommendation_issued' | 'recommendation_action_observed' | 'accusation_submitted' | 'game_completed' | 'end_game_ai_survey';
+export interface RoomEnteredEvent extends DurationFields {
+    toRoom: string;
+    fromRoom?: string;
+    timeSpentMs?: number;
+    firstVisit?: boolean;
+}
+export interface RoomExitedEvent extends DurationFields {
+    room: string;
+}
+export interface ClueInspectedEvent extends DurationFields {
+    clueId: string;
+}
+export interface ClueRevisitedEvent extends DurationFields {
+    clueId: string;
+}
+export interface JournalOpenedEvent extends DurationFields {
+    openedAtMs?: number;
+}
+export interface AccusationSubmittedEvent extends AccusationEvent {
+}
+export type EventCategory = 'decision' | 'ai_request' | 'ai_response' | 'post_ai_action' | 'gameplay' | 'npc_interaction' | 'clue' | 'accusation' | 'room' | 'minigame' | 'score' | 'belief_state' | 'solver_state' | 'recommendation' | 'clue_lifecycle' | 'journal' | 'detective_followup' | 'survey' | 'custom' | 'game_started' | 'room_entered' | 'room_exited' | 'npc_interaction_started' | 'npc_interaction_ended' | 'clue_requested' | 'clue_delivered_by_server' | 'clue_rendered_client' | 'clue_viewed_or_read' | 'clue_inspected' | 'clue_revisited' | 'journal_opened' | 'journal_state_changed' | 'recommendation_issued' | 'recommendation_action_observed' | 'accusation_submitted' | 'game_completed' | 'end_game_ai_survey' | 'model_assigned';
 export interface BufferedEvent {
     /** Unique ID for the event */
     event_id: string;
